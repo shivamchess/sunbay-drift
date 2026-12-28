@@ -4,18 +4,25 @@ extends CharacterBody3D
 @export var is_police: bool = false
 @export var model_path: String = "res://assets/models/chars/casual.glb"
 @export var patrol_points: Array[Vector3] = []
+@export var model_scale: float = 1.0
+@export var faces_neg_z: bool = false  # true for Mixamo Soldier.glb
 
 var hp: float = 60.0
 var dead: bool = false
 var _anim: AnimationPlayer
 var _cur_anim: String = ""
 var _pt_idx: int = 0
-var _speed: float = 1.85
+var _walk_speed: float = 1.65
+var _run_speed: float = 4.65
 var _flee_timer: float = 0.0
-var _shoot_timer: float = 1.4
+var _hit_timer: float = 0.0
+var _shoot_timer: float = 1.2
 var _respawn_timer: float = 0.0
 var _spawn_pos: Vector3
 var _model_root: Node3D
+var _muzzle_flash: MeshInstance3D
+
+const LOOP_KEYWORDS := ["walk", "run", "idle"]
 
 
 func _ready() -> void:
@@ -23,24 +30,103 @@ func _ready() -> void:
 	collision_layer = 4
 	collision_mask = 1 | 2
 	_spawn_pos = global_position
-	hp = 90.0 if is_police else 50.0
+	hp = 95.0 if is_police else 55.0
 
 	var col := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
-	cap.radius = 0.32
-	cap.height = 1.75
+	cap.radius = 0.34
+	cap.height = 1.78
 	col.shape = cap
-	col.position = Vector3(0, 0.88, 0)
+	col.position = Vector3(0, 0.89, 0)
 	add_child(col)
 
 	var ps := load(model_path) as PackedScene
 	if ps:
 		_model_root = ps.instantiate() as Node3D
-		_model_root.scale = Vector3(0.65, 0.65, 0.65)
-		_model_root.position = Vector3(0, 0.65, 0)  # Quaternius minZ=-1.0 * 0.65
+		_model_root.scale = Vector3.ONE * model_scale
+		# Grounded flush at y=0.0 (skeleton feet rest directly at ground!)
+		_model_root.position = Vector3.ZERO
+		if faces_neg_z:
+			_model_root.rotation.y = PI
 		add_child(_model_root)
+		_polish_materials(_model_root)
 		_anim = _find_anim(_model_root)
-		_play_anim("Walk")
+		_force_animation_loops()
+		_play_anim("Walk", 1.0)
+		if is_police:
+			_attach_police_weapon()
+
+
+func _polish_materials(node: Node) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh:
+			for i in range(mi.mesh.get_surface_count()):
+				var m := mi.mesh.surface_get_material(i)
+				if m is StandardMaterial3D:
+					var dup := m.duplicate() as StandardMaterial3D
+					if dup.roughness < 0.35 and not ("visor" in m.resource_name.to_lower()):
+						dup.roughness = 0.72
+					mi.set_surface_override_material(i, dup)
+	for c in node.get_children():
+		_polish_materials(c)
+
+
+func _force_animation_loops() -> void:
+	if not _anim:
+		return
+	for nm in _anim.get_animation_list():
+		var low := nm.to_lower()
+		var should_loop := false
+		for kw in LOOP_KEYWORDS:
+			if low.contains(kw):
+				should_loop = true
+				break
+		if low.contains("death") or low.contains("hit") or low.contains("shoot") and not low.contains("run_shoot") and not low.contains("idle_gun"):
+			if low.contains("death") or low.contains("hit"):
+				should_loop = false
+		var anim := _anim.get_animation(nm)
+		if anim:
+			anim.loop_mode = Animation.LOOP_LINEAR if should_loop else Animation.LOOP_NONE
+
+
+func _attach_police_weapon() -> void:
+	var sk := _find_skeleton(_model_root)
+	if not sk:
+		return
+	var hand_idx := -1
+	for i in range(sk.get_bone_count()):
+		var bn := sk.get_bone_name(i).to_lower()
+		if bn.contains("righthand") and not bn.contains("thumb") and not bn.contains("index") and not bn.contains("middle") and not bn.contains("ring") and not bn.contains("pinky"):
+			hand_idx = i
+			break
+		elif bn == "hand.r" or bn == "wrist.r":
+			hand_idx = i
+			break
+	if hand_idx < 0:
+		return
+	var ba := BoneAttachment3D.new()
+	ba.bone_idx = hand_idx
+	sk.add_child(ba)
+	var gps := load("res://assets/models/guns/pistol.glb") as PackedScene
+	if gps:
+		var g := gps.instantiate() as Node3D
+		g.scale = Vector3.ONE * 0.22
+		g.position = Vector3(0.0, 0.06, 0.06)
+		ba.add_child(g)
+
+	_muzzle_flash = MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(0.32, 0.32)
+	var fm := StandardMaterial3D.new()
+	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fm.albedo_color = Color(1.0, 0.88, 0.42)
+	fm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	q.material = fm
+	_muzzle_flash.mesh = q
+	_muzzle_flash.position = Vector3(0, 1.38, 0.72)
+	_muzzle_flash.visible = false
+	add_child(_muzzle_flash)
 
 
 func _find_anim(n: Node) -> AnimationPlayer:
@@ -53,29 +139,47 @@ func _find_anim(n: Node) -> AnimationPlayer:
 	return null
 
 
-func _play_anim(short_name: String) -> void:
-	if not _anim or _cur_anim == short_name:
+func _find_skeleton(n: Node) -> Skeleton3D:
+	if n is Skeleton3D:
+		return n
+	for c in n.get_children():
+		var r := _find_skeleton(c)
+		if r:
+			return r
+	return null
+
+
+func _play_anim(short_name: String, spd: float = 1.0) -> void:
+	if not _anim:
+		return
+	_anim.speed_scale = clampf(spd, 0.5, 2.2)
+	if _cur_anim == short_name and _anim.is_playing():
 		return
 	var target := ""
+	var low_want := short_name.to_lower()
 	for nm in _anim.get_animation_list():
 		var low := nm.to_lower()
-		if low.contains("|" + short_name.to_lower() + "_") or low.ends_with(short_name.to_lower()):
+		if low == low_want or low.ends_with("|" + low_want) or low.ends_with("/" + low_want):
 			target = nm
 			break
 	if target == "":
 		for nm in _anim.get_animation_list():
-			if nm.to_lower().contains(short_name.to_lower()):
+			if nm.to_lower().contains(low_want):
 				target = nm
 				break
+	if target == "" and short_name == "Idle_Gun":
+		return _play_anim("Idle", spd)
+	if target == "" and short_name == "Death":
+		return
 	if target != "":
 		_cur_anim = short_name
-		_anim.play(target, 0.18)
+		_anim.play(target, 0.22)
 
 
 func alert_flee(from_pos: Vector3) -> void:
 	if dead or is_police:
 		return
-	_flee_timer = 7.0
+	_flee_timer = 7.5
 	var away := global_position - from_pos
 	away.y = 0
 	if away.length_squared() > 0.01:
@@ -86,32 +190,91 @@ func take_damage(dmg: float, hit_dir: Vector3) -> void:
 	if dead:
 		return
 	hp -= dmg
-	if not is_police:
-		GameState.add_wanted(1)
-	else:
-		GameState.add_wanted(1)
-	GameState.spawn_fx_burst(global_position + Vector3(0, 1.0, 0), Color(0.95, 0.35, 0.25))
-	velocity.x += hit_dir.x * 5.2
-	velocity.z += hit_dir.z * 5.2
+	GameState.add_wanted(1)
+	GameState.spawn_fx_burst(global_position + Vector3(0, 1.15, 0), Color(0.95, 0.35, 0.25))
+	velocity.x += hit_dir.x * 4.5
+	velocity.z += hit_dir.z * 4.5
 	if hp <= 0.0:
 		dead = true
-		_respawn_timer = 22.0
+		_respawn_timer = 24.0
 		collision_layer = 0
-		velocity.y = 4.6
-		if _model_root:
-			_model_root.rotation_degrees = Vector3(randf_range(65, 88), randf_range(-30, 30), randf_range(-25, 25))
-		_play_anim("Death")
+		if _anim and _has_anim("Death"):
+			_play_anim("Death", 1.0)
+		elif _model_root:
+			# Fallback for rigs without a Death clip (e.g. Soldier.glb)
+			var tw := create_tween()
+			tw.tween_property(_model_root, "rotation_degrees:x", 86.0, 0.38)
+			tw.parallel().tween_property(_model_root, "position:y", 0.14, 0.38)
 		GameState.knockdowns += 1
 		GameState.cash += 50 if is_police else 20
 		GameState.stats_changed.emit()
 		for other in GameState.npcs:
-			if other != self and is_instance_valid(other) and other.global_position.distance_to(global_position) < 26.0:
+			if other != self and is_instance_valid(other) and other.global_position.distance_to(global_position) < 28.0:
 				if other.has_method("alert_flee"):
 					other.alert_flee(global_position)
 	else:
-		_play_anim("HitRecieve")
+		if _has_anim("HitRecieve"):
+			_hit_timer = 0.48
+			_play_anim("HitRecieve", 1.25)
 		if not is_police:
 			_flee_timer = 10.0
+
+
+func _has_anim(short_name: String) -> bool:
+	if not _anim:
+		return false
+	for nm in _anim.get_animation_list():
+		if nm.to_lower().contains(short_name.to_lower()):
+			return true
+	return false
+
+
+func _avoid_obstacles(desired_dir: Vector3) -> Vector3:
+	if desired_dir.length_squared() < 0.01:
+		return desired_dir
+	var space := get_world_3d().direct_space_state
+	var origin := global_position + Vector3(0, 0.9, 0)
+	var fwd := desired_dir.normalized()
+	var q_f := PhysicsRayQueryParameters3D.create(origin, origin + fwd * 2.1, 1 | 2, [get_rid()])
+	if space.intersect_ray(q_f).is_empty():
+		return fwd
+	var left := fwd.rotated(Vector3.UP, 0.95)
+	var right := fwd.rotated(Vector3.UP, -0.95)
+	var ql := PhysicsRayQueryParameters3D.create(origin, origin + left * 2.6, 1 | 2, [get_rid()])
+	if space.intersect_ray(ql).is_empty():
+		return left
+	var qr := PhysicsRayQueryParameters3D.create(origin, origin + right * 2.6, 1 | 2, [get_rid()])
+	if space.intersect_ray(qr).is_empty():
+		return right
+	return -fwd
+
+
+func _can_see_player(ppos: Vector3) -> bool:
+	var space := get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, 1.45, 0), ppos + Vector3(0, 1.2, 0), 1, [get_rid()])
+	return space.intersect_ray(q).is_empty()
+
+
+func _spawn_enemy_tracer(a: Vector3, b: Vector3) -> void:
+	if not GameState.world_root or not is_inside_tree():
+		return
+	var dist := a.distance_to(b)
+	if dist < 0.4:
+		return
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.024, 0.024, minf(dist, 20.0))
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(1.0, 0.85, 0.45)
+	bm.material = mat
+	mi.mesh = bm
+	GameState.world_root.add_child(mi)
+	mi.look_at_from_position((a + b) * 0.5, b, Vector3.UP)
+	get_tree().create_timer(0.055).timeout.connect(func() -> void:
+		if is_instance_valid(mi):
+			mi.queue_free()
+	)
 
 
 func _physics_process(delta: float) -> void:
@@ -122,18 +285,18 @@ func _physics_process(delta: float) -> void:
 		_respawn_timer -= delta
 		if _respawn_timer <= 0.0:
 			dead = false
-			hp = 90.0 if is_police else 50.0
+			hp = 95.0 if is_police else 55.0
 			global_position = _spawn_pos
 			if _model_root:
-				_model_root.rotation_degrees = Vector3.ZERO
+				_model_root.rotation_degrees = Vector3(0, 180.0 if faces_neg_z else 0.0, 0)
+				_model_root.position = Vector3.ZERO
 			collision_layer = 4
-			_play_anim("Walk")
+			_play_anim("Walk", 1.0)
 		return
 
 	var ppos := GameState.get_active_pos()
 	var dist_to_player := global_position.distance_to(ppos)
-	# Distance LOD: pause AI/movement updates for distant NPCs beyond 95m
-	if dist_to_player > 95.0 and not is_police:
+	if dist_to_player > 110.0 and not is_police:
 		visible = false
 		return
 	visible = true
@@ -143,60 +306,76 @@ func _physics_process(delta: float) -> void:
 	else:
 		velocity.y = 0.0
 
+	if _hit_timer > 0.0:
+		_hit_timer -= delta
+		velocity.x = lerp(velocity.x, 0.0, 8.0 * delta)
+		velocity.z = lerp(velocity.z, 0.0, 8.0 * delta)
+		move_and_slide()
+		return
+
 	if is_police and GameState.wanted_level > 0 and GameState.game_started:
-		var dir := ppos - global_position
-		dir.y = 0
-		if dir.length() > 12.0:
-			dir = dir.normalized()
-			rotation.y = lerp_angle(rotation.y, atan2(dir.x, dir.z), 5.0 * delta)
-			velocity.x = dir.x * 4.4
-			velocity.z = dir.z * 4.4
-			_play_anim("Run")
+		var raw_dir := ppos - global_position
+		raw_dir.y = 0
+		var has_los := dist_to_player < 34.0 and _can_see_player(ppos)
+		if raw_dir.length() > 13.0 or not has_los:
+			var steer_dir := _avoid_obstacles(raw_dir)
+			rotation.y = lerp_angle(rotation.y, atan2(steer_dir.x, steer_dir.z), 5.5 * delta)
+			velocity.x = steer_dir.x * _run_speed
+			velocity.z = steer_dir.z * _run_speed
+			_play_anim("Run", Vector2(velocity.x, velocity.z).length() / 4.2)
 		else:
-			velocity.x = lerp(velocity.x, 0.0, 8.0 * delta)
-			velocity.z = lerp(velocity.z, 0.0, 8.0 * delta)
-			if dir.length_squared() > 0.01:
-				rotation.y = lerp_angle(rotation.y, atan2(dir.x, dir.z), 6.0 * delta)
-			_play_anim("Idle_Gun")
+			velocity.x = lerp(velocity.x, 0.0, 9.0 * delta)
+			velocity.z = lerp(velocity.z, 0.0, 9.0 * delta)
+			if raw_dir.length_squared() > 0.01:
+				rotation.y = lerp_angle(rotation.y, atan2(raw_dir.x, raw_dir.z), 6.5 * delta)
+			_play_anim("Idle_Gun", 1.0)
 			_shoot_timer -= delta
-			if _shoot_timer <= 0.0 and dist_to_player < 28.0:
-				_shoot_timer = max(0.85, 2.0 - GameState.wanted_level * 0.35)
+			if _shoot_timer <= 0.0:
+				_shoot_timer = max(0.75, 1.85 - GameState.wanted_level * 0.32)
 				GameState.play_sfx("res://assets/audio/gun_pistol.wav", -10.0, randf_range(0.92, 1.08))
-				GameState.damage_player(4.5 if GameState.active_vehicle == null else 1.5)
+				if _muzzle_flash:
+					_muzzle_flash.visible = true
+					get_tree().create_timer(0.06).timeout.connect(func() -> void:
+						if is_instance_valid(_muzzle_flash):
+							_muzzle_flash.visible = false
+					)
+				_spawn_enemy_tracer(global_position + Vector3(0, 1.38, 0) + global_transform.basis.z * 0.6, ppos + Vector3(randf_range(-0.3, 0.3), 1.1, randf_range(-0.3, 0.3)))
+				GameState.damage_player(4.0 if GameState.active_vehicle == null else 1.2)
 	elif _flee_timer > 0.0:
 		_flee_timer -= delta
 		var away := global_position - ppos
 		away.y = 0
 		if away.length_squared() > 0.01:
-			away = away.normalized()
-			rotation.y = lerp_angle(rotation.y, atan2(away.x, away.z), 4.0 * delta)
-			velocity.x = away.x * 4.6
-			velocity.z = away.z * 4.6
-			_play_anim("Run")
+			var steer_dir := _avoid_obstacles(away)
+			rotation.y = lerp_angle(rotation.y, atan2(steer_dir.x, steer_dir.z), 5.0 * delta)
+			velocity.x = steer_dir.x * _run_speed
+			velocity.z = steer_dir.z * _run_speed
+			_play_anim("Run", Vector2(velocity.x, velocity.z).length() / 4.2)
 	else:
-		# Calm sidewalk patrol loop
 		if patrol_points.size() > 0:
 			var target := patrol_points[_pt_idx]
 			var to_t := target - global_position
 			to_t.y = 0
-			if to_t.length() < 1.2:
+			if to_t.length() < 1.35:
 				_pt_idx = (_pt_idx + 1) % patrol_points.size()
 			else:
-				to_t = to_t.normalized()
-				rotation.y = lerp_angle(rotation.y, atan2(to_t.x, to_t.z), 4.0 * delta)
-				velocity.x = to_t.x * _speed
-				velocity.z = to_t.z * _speed
-				_play_anim("Walk")
+				var steer_dir := _avoid_obstacles(to_t)
+				rotation.y = lerp_angle(rotation.y, atan2(steer_dir.x, steer_dir.z), 4.5 * delta)
+				velocity.x = steer_dir.x * _walk_speed
+				velocity.z = steer_dir.z * _walk_speed
+				_play_anim("Walk", Vector2(velocity.x, velocity.z).length() / 1.55)
 		else:
 			velocity.x = 0.0
 			velocity.z = 0.0
-			_play_anim("Idle")
+			_play_anim("Idle", 1.0)
 
 	# Vehicle hit knockback!
-	if GameState.active_vehicle and dist_to_player < 2.8:
+	if GameState.active_vehicle and is_instance_valid(GameState.active_vehicle) and dist_to_player < 3.0:
 		var v := GameState.active_vehicle as RigidBody3D
-		if v and v.linear_velocity.length() > 4.5:
+		if v and v.linear_velocity.length() > 4.2:
 			take_damage(100.0, v.linear_velocity.normalized())
-			GameState.play_sfx("res://assets/audio/crash_impact.wav", -8.0, 1.25)
+			GameState.play_sfx("res://assets/audio/crash_impact.wav", -6.0, 1.2)
 
 	move_and_slide()
+	if global_position.z < -97.5:
+		global_position.z = -97.5

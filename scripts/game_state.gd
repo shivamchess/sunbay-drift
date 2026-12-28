@@ -17,9 +17,10 @@ var look_sensitivity: float = 1.0
 var show_fps: bool = false
 var time_mode: int = 0  # 0=Auto Cycle, 1=Day (13h), 2=Sunset (17.7h), 3=Night (22.5h)
 
-# Live Day-Night Cycle (hours 0..24)
-var time_of_day: float = 16.9
+# Live Day-Night Cycle (hours 0..24) — starts at gorgeous golden afternoon!
+var time_of_day: float = 17.35
 var is_night: bool = false
+var sun_dir: Vector3 = Vector3(-0.62, 0.24, -0.75)
 
 # Live Gameplay State
 var game_started: bool = false
@@ -52,10 +53,14 @@ var vehicles: Array[Node3D] = []
 var police_vehicles: Array[Node3D] = []
 var traffic_vehicles: Array[Node3D] = []
 var npcs: Array[Node3D] = []
+var building_rects: Array[Rect2] = []
 var world_root: Node3D = null
 var sun_light: DirectionalLight3D = null
 var street_lights: Array[Light3D] = []
 var street_bulbs: Array[MeshInstance3D] = []
+
+# Measured HD asset dimensions from Blender
+var asset_bounds: Dictionary = {}
 
 # Pooled Spark/Dust particles
 var _fx_pool: Array[CPUParticles3D] = []
@@ -69,18 +74,23 @@ var font_mono: Font
 
 var _sfx_pool: Array[AudioStreamPlayer] = []
 var _sfx_idx: int = 0
+var _sfx_cache: Dictionary = {}
 var _siren_player: AudioStreamPlayer
+var _step_cd: float = 0.0
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_load_asset_bounds()
 	_load_fonts()
 	_load_settings()
 	_load_save()
 	_apply_audio()
 	_apply_graphics()
 
-	for _i in range(6):
+	for _i in range(8):
 		var ap := AudioStreamPlayer.new()
+		ap.process_mode = Node.PROCESS_MODE_ALWAYS
 		add_child(ap)
 		_sfx_pool.append(ap)
 
@@ -90,8 +100,25 @@ func _ready() -> void:
 		s_stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		s_stream.loop_end = int(s_stream.get_length() * s_stream.mix_rate)
 		_siren_player.stream = s_stream
-		_siren_player.volume_db = -18.0
+		_siren_player.volume_db = -24.0
 	add_child(_siren_player)
+
+
+func _load_asset_bounds() -> void:
+	var p := "res://assets/models/hd/asset_bounds.json"
+	if not FileAccess.file_exists(p):
+		return
+	var txt := FileAccess.get_file_as_string(p)
+	var parsed = JSON.parse_string(txt)
+	if parsed is Dictionary:
+		asset_bounds = parsed
+
+
+func get_asset_size(slug: String, fallback := Vector3(2.0, 1.5, 4.5)) -> Vector3:
+	if asset_bounds.has(slug):
+		var d: Dictionary = asset_bounds[slug]
+		return Vector3(float(d.get("width", fallback.x)), float(d.get("height", fallback.y)), float(d.get("length", fallback.z)))
+	return fallback
 
 
 func _load_fonts() -> void:
@@ -115,24 +142,38 @@ func _load_fonts() -> void:
 
 func init_fx_pool(parent: Node3D) -> void:
 	_fx_pool.clear()
+	var grad := Gradient.new()
+	grad.offsets = PackedFloat32Array([0.0, 0.5, 1.0])
+	grad.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 0.9, 0.6, 0.75), Color(1, 0.5, 0.2, 0.0)])
+	var tex := GradientTexture2D.new()
+	tex.gradient = grad
+	tex.fill = GradientTexture2D.FILL_RADIAL
+	tex.fill_from = Vector2(0.5, 0.5)
+	tex.fill_to = Vector2(0.5, 0.0)
+	tex.width = 32
+	tex.height = 32
+
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(1.0, 0.80, 0.36, 0.92)
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	mat.vertex_color_use_as_albedo = true
+	mat.albedo_texture = tex
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	var q := QuadMesh.new()
-	q.size = Vector2(0.14, 0.14)
+	q.size = Vector2(0.22, 0.22)
 	q.material = mat
-	for _i in range(8):
+	for _i in range(10):
 		var fx := CPUParticles3D.new()
 		fx.one_shot = true
 		fx.emitting = false
-		fx.explosiveness = 0.90
-		fx.amount = 10
-		fx.lifetime = 0.40
-		fx.spread = 85.0
-		fx.initial_velocity_min = 3.0
-		fx.initial_velocity_max = 8.5
+		fx.explosiveness = 0.92
+		fx.amount = 14
+		fx.lifetime = 0.42
+		fx.spread = 80.0
+		fx.gravity = Vector3(0, -9.8, 0)
+		fx.initial_velocity_min = 3.2
+		fx.initial_velocity_max = 9.0
 		fx.mesh = q
 		parent.add_child(fx)
 		_fx_pool.append(fx)
@@ -185,9 +226,11 @@ func save_game() -> void:
 	cfg.set_value("save", "time_of_day", time_of_day)
 	cfg.set_value("save", "unlocked", unlocked_areas)
 	var p := get_active_pos()
-	cfg.set_value("save", "px", p.x)
-	cfg.set_value("save", "py", maxf(0.4, p.y))
-	cfg.set_value("save", "pz", p.z)
+	# Only save safe land positions
+	if absf(p.x) < 138.0 and p.z > -95.0 and p.z < 118.0:
+		cfg.set_value("save", "px", p.x)
+		cfg.set_value("save", "py", maxf(0.25, p.y))
+		cfg.set_value("save", "pz", p.z)
 	cfg.save(SAVE_PATH)
 
 
@@ -199,7 +242,7 @@ func _load_save() -> void:
 	crashes = int(cfg.get_value("save", "crashes", 0))
 	knockdowns = int(cfg.get_value("save", "knockdowns", 0))
 	missions_completed = int(cfg.get_value("save", "missions_completed", 0))
-	time_of_day = clampf(float(cfg.get_value("save", "time_of_day", 16.9)), 0.0, 24.0)
+	time_of_day = clampf(float(cfg.get_value("save", "time_of_day", 17.35)), 0.0, 24.0)
 	var arr = cfg.get_value("save", "unlocked", ["SUBURBS", "DOWNTOWN"])
 	if arr is Array:
 		unlocked_areas.clear()
@@ -214,11 +257,11 @@ func has_saved_pos() -> bool:
 func get_saved_pos() -> Vector3:
 	var cfg := ConfigFile.new()
 	if cfg.load(SAVE_PATH) != OK:
-		return Vector3(-12.5, 0.25, 41.5)
+		return Vector3(-11.5, 0.25, 39.5)
 	return Vector3(
-		float(cfg.get_value("save", "px", -12.5)),
-		float(cfg.get_value("save", "py", 0.3)),
-		float(cfg.get_value("save", "pz", 41.5))
+		float(cfg.get_value("save", "px", -11.5)),
+		maxf(0.25, float(cfg.get_value("save", "py", 0.25))),
+		float(cfg.get_value("save", "pz", 39.5))
 	)
 
 
@@ -232,25 +275,28 @@ func _apply_graphics() -> void:
 	if vp:
 		match quality:
 			0:
-				vp.scaling_3d_scale = 0.78
+				vp.scaling_3d_scale = 0.80
 				vp.msaa_3d = Viewport.MSAA_DISABLED
 			1:
-				vp.scaling_3d_scale = 0.92
-				vp.msaa_3d = Viewport.MSAA_DISABLED
+				vp.scaling_3d_scale = 0.94
+				vp.msaa_3d = Viewport.MSAA_2X
 			2:
 				vp.scaling_3d_scale = 1.0
-				vp.msaa_3d = Viewport.MSAA_2X
+				vp.msaa_3d = Viewport.MSAA_4X
 	if sun_light:
 		sun_light.shadow_enabled = true
-		sun_light.directional_shadow_max_distance = 80.0 if quality == 0 else (120.0 if quality == 1 else 165.0)
+		sun_light.directional_shadow_max_distance = 90.0 if quality == 0 else (140.0 if quality == 1 else 190.0)
 
 
 func play_sfx(path: String, volume_db: float = -4.0, pitch: float = 1.0) -> void:
 	if muted or master_volume <= 0.01:
 		return
-	var st := load(path) as AudioStream
+	var st: AudioStream = _sfx_cache.get(path)
 	if not st:
-		return
+		st = load(path) as AudioStream
+		if not st:
+			return
+		_sfx_cache[path] = st
 	var ap := _sfx_pool[_sfx_idx % _sfx_pool.size()]
 	_sfx_idx += 1
 	ap.stream = st
@@ -259,10 +305,22 @@ func play_sfx(path: String, volume_db: float = -4.0, pitch: float = 1.0) -> void
 	ap.play()
 
 
+func play_footstep(surface: String, running: bool) -> void:
+	if _step_cd > 0.0:
+		return
+	_step_cd = 0.27 if running else 0.44
+	var p := "res://assets/audio/step_stone.wav"
+	if surface == "wood":
+		p = "res://assets/audio/step_wood.wav"
+	elif surface == "sand":
+		p = "res://assets/audio/step_sand.wav"
+	play_sfx(p, -11.0 if running else -15.0, randf_range(0.92, 1.12))
+
+
 func add_wanted(amount: int = 1) -> void:
 	wanted_level = clampi(wanted_level + amount, 0, 3)
 	wanted_cooldown = 28.0 + wanted_level * 8.0
-	if wanted_level > 0 and _siren_player.stream and not _siren_player.playing:
+	if wanted_level >= 2 and _siren_player.stream and not _siren_player.playing:
 		_siren_player.play()
 	stats_changed.emit()
 
@@ -270,7 +328,7 @@ func add_wanted(amount: int = 1) -> void:
 func clear_wanted() -> void:
 	wanted_level = 0
 	wanted_cooldown = 0.0
-	if _siren_player.playing:
+	if _siren_player and _siren_player.playing:
 		_siren_player.stop()
 	stats_changed.emit()
 
@@ -283,11 +341,11 @@ func damage_player(dmg: float) -> void:
 	if player_health <= 0.0:
 		player_health = 100.0
 		clear_wanted()
-		if active_vehicle and active_vehicle.has_method("exit_vehicle"):
+		if active_vehicle and is_instance_valid(active_vehicle) and active_vehicle.has_method("exit_vehicle"):
 			active_vehicle.exit_vehicle()
-		if foot_player:
-			foot_player.global_position = Vector3(-16, 1.2, 43)
-		toast.emit("Respawned at home block")
+		if foot_player and is_instance_valid(foot_player):
+			foot_player.global_position = Vector3(-11.5, 0.35, 39.5)
+		toast.emit("Respawned on Palm Drive")
 		stats_changed.emit()
 
 
@@ -314,44 +372,55 @@ func get_active_yaw() -> float:
 	return 0.0
 
 
+func set_paused(p: bool) -> void:
+	get_tree().paused = p
+
+
 func _process(delta: float) -> void:
-	# Traffic signal cycle: 7s Green, 1.6s Yellow, 7s EW Green, 1.6s Yellow
+	if _step_cd > 0.0:
+		_step_cd -= delta
+	if get_tree().paused:
+		return
+
+	# Traffic signal cycle: 8s Green, 1.8s Yellow, 8s EW Green, 1.8s Yellow
 	_signal_timer += delta
 	match signal_phase:
 		0, 2:
-			if _signal_timer >= 7.0:
+			if _signal_timer >= 8.0:
 				_signal_timer = 0.0
 				signal_phase = (signal_phase + 1) % 4
 		1, 3:
-			if _signal_timer >= 1.6:
+			if _signal_timer >= 1.8:
 				_signal_timer = 0.0
 				signal_phase = (signal_phase + 1) % 4
 
 	# Day-night cycle clock
 	match time_mode:
-		0: time_of_day = fmod(time_of_day + delta * 0.14, 24.0)  # ~2.8 min full cycle!
+		0: time_of_day = fmod(time_of_day + delta * 0.10, 24.0)
 		1: time_of_day = 13.0
-		2: time_of_day = 17.65
+		2: time_of_day = 17.55
 		3: time_of_day = 22.8
-	is_night = (time_of_day < 6.0 or time_of_day >= 18.2)
+	is_night = (time_of_day < 6.0 or time_of_day >= 18.25)
 
 	if wanted_level > 0 and game_started:
 		wanted_cooldown -= delta
 		if wanted_cooldown <= 0.0:
 			wanted_level = maxi(0, wanted_level - 1)
 			wanted_cooldown = 20.0 if wanted_level > 0 else 0.0
-			if wanted_level == 0 and _siren_player.playing:
+			if wanted_level < 2 and _siren_player.playing:
 				_siren_player.stop()
 			stats_changed.emit()
-	elif _siren_player.playing:
+	elif _siren_player and _siren_player.playing:
 		_siren_player.stop()
 
 
 func reset_refs() -> void:
+	get_tree().paused = false
 	vehicles.clear()
 	police_vehicles.clear()
 	traffic_vehicles.clear()
 	npcs.clear()
+	building_rects.clear()
 	street_lights.clear()
 	street_bulbs.clear()
 	_fx_pool.clear()

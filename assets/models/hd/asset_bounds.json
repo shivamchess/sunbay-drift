@@ -1,0 +1,369 @@
+{
+  "gt-race-car": {
+    "width": 2.1,
+    "height": 1.286,
+    "length": 4.55,
+    "wheels": {
+      "radius": 0.56,
+      "track_half": 0.933,
+      "front_z": 1.31,
+      "back_z": -1.436,
+      "center_y": 0.56
+    },
+    "kb": 588,
+    "tris": 8500
+  },
+  "red-sports-car": {
+    "width": 2.11,
+    "height": 1.269,
+    "length": 4.481,
+    "wheels": {
+      "radius": 0.56,
+      "track_half": 0.858,
+      "front_z": 1.281,
+      "back_z": -1.414,
+      "center_y": 0.56
+    },
+    "kb": 567,
+    "tris": 8500
+  },
+  "modern-muscle-car": {
+    "width": 2.237,
+    "height": 1.456,
+    "length": 4.785,
+    "wheels": {
+      "radius": 0.56,
+      "track_half": 0.909,
+      "front_z": 1.438,
+      "back_z": -1.334,
+      "center_y": 0.56
+    },
+    "kb": 549,
+    "tris": 8500
+  },
+  "grand-tourer-coupe": {
+    "width": 2.121,
+    "height": 1.462,
+    "length": 4.681,
+    "wheels": {
+      "radius": 0.56,
+      "track_half": 0.956,
+      "front_z": 1.482,
+      "back_z": -1.422,
+      "center_y": 0.56
+    },
+    "kb": 597,
+    "tris": 8500
+  },
+  "black-suv": {
+    "width": 2.3,
+    "height": 2.181,
+    "length": 4.922,
+    "wheels": {
+      "radius": 0.56,
+      "track_half": 0.908,
+      "front_z": 1.435,
+      "back_z": -1.256,
+      "center_y": 0.56
+    },
+    "kb": 561,
+    "tris": 8499
+  },
+  "black-sedan-car": {
+    "width": 2.03,
+    "height": 1.542,
+    "length": 4.762,
+    "wheels": {
+      "radius": 0.56,
+      "track_half": 0.837,
+      "front_z": 1.47,
+      "back_z": -1.344,
+      "center_y": 0.56
+    },
+    "kb": 548,
+    "tris": 8000
+  },
+  "black-and-white-police-car": {
+    "width": 2.059,
+    "height": 1.632,
+    "length": 4.949,
+    "wheels": {
+      "radius": 0.56,
+      "track_half": 0.807,
+      "front_z": 1.435,
+      "back_z": -1.291,
+      "center_y": 0.56
+    },
+    "kb": 551,
+    "tris": 8500
+  },
+  "police-suv": {
+    "width": 2.292,
+    "height": 2.384,
+    "length": 4.983,
+    "wheels": {
+      "radius": 0.56,
+      "track_half": 0.876,
+      "front_z": 1.378,
+      "back_z": -1.509,
+      "center_y": 0.56
+    },
+    "kb": 522,
+    "tris": 8500
+  },
+  "yellow-taxi-cab": {
+    "width": 2.066,
+    "height": 1.771,
+    "length": 4.725,
+    "wheels": {
+      "radius": 0.56,
+      "track_half": 0.832,
+      "front_z": 1.436,
+      "back_z": -1.398,
+      "center_y": 0.56
+    },
+    "kb": 582,
+    "tris": 8000
+  },
+  "white-ambulance": {
+    "width": 2.9,
+    "height": 3.132,
+    "length": 5.65,
+    "wheels": {
+      "radius": 0.56,
+      "track_half": 1.078,
+      "front_z": 1.9,
+      "back_z": -1.579,
+      "center_y": 0.56
+    },
+    "kb": 556,
+    "tris": 8500
+  },
+  "white-delivery-van": {
+    "width": 2.345,
+    "height": 2.525,
+    "length": 5.55,
+    "wheels": {
+      "radius": 0.56,
+      "track_half": 0.882,
+      "front_z": 1.847,
+      "back_z": -1.75,
+      "center_y": 0.56
+    },
+    "kb": 511,
+    "tris": 8000
+  },
+  "white-box-truck": {
+    "width": 2.767,
+    "height": 3.498,
+    "length": 6.805,
+    "wheels": {
+      "radius": 0.56,
+      "track_half": 1.07,
+      "front_z": 1.819,
+      "back_z": -2.058,
+      "center_y": 0.56
+    },
+    "kb": 573,
+    "tris": 8500
+  },
+  "red-sport-bike-motorcycle": {
+    "width": 1.184,
+    "height": 1.462,
+    "length": 2.15,
+    "wheels": null,
+    "kb": 596,
+    "tris": 7500
+  },
+  "blue-sport-bike-motorcycle": {
+    "width": 0.925,
+    "height": 1.468,
+    "length": 2.155,
+    "wheels": null,
+    "kb": 584,
+    "tris": 7500
+  },
+  "racing-steering-wheel": {
+    "width": 0.341,
+    "height": 0.337,
+    "length": 0.148,
+    "wheels": null,
+    "kb": 250,
+    "tris": 4500
+  },
+  "modern-office-skyscraper": {
+    "width": 21.68,
+    "height": 54.48,
+    "length": 21.949,
+    "wheels": null,
+    "kb": 589,
+    "tris": 6000
+  },
+  "art-deco-skyscraper": {
+    "width": 11.95,
+    "height": 62.124,
+    "length": 10.505,
+    "wheels": null,
+    "kb": 596,
+    "tris": 6499
+  },
+  "apartment-tower-block": {
+    "width": 16.281,
+    "height": 36.499,
+    "length": 13.082,
+    "wheels": null,
+    "kb": 604,
+    "tris": 5999
+  },
+  "hotel-building": {
+    "width": 20.722,
+    "height": 28.473,
+    "length": 17.849,
+    "wheels": null,
+    "kb": 566,
+    "tris": 6000
+  },
+  "art-deco-apartment-building": {
+    "width": 13.27,
+    "height": 24.074,
+    "length": 16.214,
+    "wheels": null,
+    "kb": 429,
+    "tris": 5500
+  },
+  "stucco-apartment-building": {
+    "width": 12.207,
+    "height": 17.625,
+    "length": 12.783,
+    "wheels": null,
+    "kb": 473,
+    "tris": 5500
+  },
+  "modern-house-exterior": {
+    "width": 18.514,
+    "height": 3.925,
+    "length": 17.914,
+    "wheels": null,
+    "kb": 446,
+    "tris": 6000
+  },
+  "beach-house-on-stilts": {
+    "width": 14.364,
+    "height": 11.576,
+    "length": 17.977,
+    "wheels": null,
+    "kb": 500,
+    "tris": 5500
+  },
+  "auto-repair-garage": {
+    "width": 14.002,
+    "height": 6.751,
+    "length": 14.047,
+    "wheels": null,
+    "kb": 368,
+    "tris": 5500
+  },
+  "three-car-garage": {
+    "width": 12.06,
+    "height": 7.137,
+    "length": 10.582,
+    "wheels": null,
+    "kb": 331,
+    "tris": 5000
+  },
+  "small-retail-shop-building": {
+    "width": 13.0,
+    "height": 7.68,
+    "length": 8.898,
+    "wheels": null,
+    "kb": 286,
+    "tris": 5000
+  },
+  "coconut-palm-tree": {
+    "width": 5.971,
+    "height": 11.632,
+    "length": 5.962,
+    "wheels": null,
+    "kb": 356,
+    "tris": 5000
+  },
+  "lifeguard-tower": {
+    "width": 4.952,
+    "height": 5.813,
+    "length": 5.341,
+    "wheels": null,
+    "kb": 337,
+    "tris": 4500
+  },
+  "luxury-motor-yacht": {
+    "width": 4.764,
+    "height": 8.022,
+    "length": 19.021,
+    "wheels": null,
+    "kb": 397,
+    "tris": 6000
+  },
+  "modern-led-street-light": {
+    "width": 1.234,
+    "height": 7.408,
+    "length": 3.856,
+    "wheels": null,
+    "kb": 197,
+    "tris": 3509
+  },
+  "double-arm-street-lamp": {
+    "width": 4.342,
+    "height": 7.802,
+    "length": 0.866,
+    "wheels": null,
+    "kb": 179,
+    "tris": 3591
+  },
+  "three-lamp-traffic-light": {
+    "width": 0.334,
+    "height": 1.153,
+    "length": 0.339,
+    "wheels": null,
+    "kb": 213,
+    "tris": 3532
+  },
+  "bus-stop-shelter": {
+    "width": 3.179,
+    "height": 2.923,
+    "length": 1.921,
+    "wheels": null,
+    "kb": 254,
+    "tris": 3500
+  },
+  "wooden-park-bench": {
+    "width": 1.923,
+    "height": 1.244,
+    "length": 1.021,
+    "wheels": null,
+    "kb": 227,
+    "tris": 3557
+  },
+  "red-fire-hydrant": {
+    "width": 0.566,
+    "height": 0.884,
+    "length": 0.457,
+    "wheels": null,
+    "kb": 258,
+    "tris": 3486
+  },
+  "red-octagonal-stop-sign": {
+    "width": 1.112,
+    "height": 2.757,
+    "length": 1.113,
+    "wheels": null,
+    "kb": 221,
+    "tris": 3496
+  },
+  "car_concept": {
+    "width": 2.849,
+    "height": 1.366,
+    "length": 4.55,
+    "kb": 3029,
+    "tris": 56860
+  }
+}
