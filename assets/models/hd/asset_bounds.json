@@ -1,369 +1,573 @@
 {
-  "gt-race-car": {
-    "width": 2.1,
-    "height": 1.286,
-    "length": 4.55,
-    "wheels": {
-      "radius": 0.56,
-      "track_half": 0.933,
-      "front_z": 1.31,
-      "back_z": -1.436,
-      "center_y": 0.56
-    },
-    "kb": 588,
-    "tris": 8500
-  },
-  "red-sports-car": {
-    "width": 2.11,
-    "height": 1.269,
-    "length": 4.481,
-    "wheels": {
-      "radius": 0.56,
-      "track_half": 0.858,
-      "front_z": 1.281,
-      "back_z": -1.414,
-      "center_y": 0.56
-    },
-    "kb": 567,
-    "tris": 8500
-  },
-  "modern-muscle-car": {
-    "width": 2.237,
-    "height": 1.456,
-    "length": 4.785,
-    "wheels": {
-      "radius": 0.56,
-      "track_half": 0.909,
-      "front_z": 1.438,
-      "back_z": -1.334,
-      "center_y": 0.56
-    },
-    "kb": 549,
-    "tris": 8500
-  },
-  "grand-tourer-coupe": {
-    "width": 2.121,
-    "height": 1.462,
-    "length": 4.681,
-    "wheels": {
-      "radius": 0.56,
-      "track_half": 0.956,
-      "front_z": 1.482,
-      "back_z": -1.422,
-      "center_y": 0.56
-    },
-    "kb": 597,
-    "tris": 8500
-  },
-  "black-suv": {
-    "width": 2.3,
-    "height": 2.181,
-    "length": 4.922,
-    "wheels": {
-      "radius": 0.56,
-      "track_half": 0.908,
-      "front_z": 1.435,
-      "back_z": -1.256,
-      "center_y": 0.56
-    },
-    "kb": 561,
-    "tris": 8499
-  },
-  "black-sedan-car": {
-    "width": 2.03,
-    "height": 1.542,
-    "length": 4.762,
-    "wheels": {
-      "radius": 0.56,
-      "track_half": 0.837,
-      "front_z": 1.47,
-      "back_z": -1.344,
-      "center_y": 0.56
-    },
-    "kb": 548,
-    "tris": 8000
-  },
-  "black-and-white-police-car": {
-    "width": 2.059,
-    "height": 1.632,
-    "length": 4.949,
-    "wheels": {
-      "radius": 0.56,
-      "track_half": 0.807,
-      "front_z": 1.435,
-      "back_z": -1.291,
-      "center_y": 0.56
-    },
-    "kb": 551,
-    "tris": 8500
-  },
-  "police-suv": {
-    "width": 2.292,
-    "height": 2.384,
-    "length": 4.983,
-    "wheels": {
-      "radius": 0.56,
-      "track_half": 0.876,
-      "front_z": 1.378,
-      "back_z": -1.509,
-      "center_y": 0.56
-    },
-    "kb": 522,
-    "tris": 8500
-  },
-  "yellow-taxi-cab": {
-    "width": 2.066,
-    "height": 1.771,
-    "length": 4.725,
-    "wheels": {
-      "radius": 0.56,
-      "track_half": 0.832,
-      "front_z": 1.436,
-      "back_z": -1.398,
-      "center_y": 0.56
-    },
-    "kb": 582,
-    "tris": 8000
-  },
-  "white-ambulance": {
-    "width": 2.9,
-    "height": 3.132,
-    "length": 5.65,
-    "wheels": {
-      "radius": 0.56,
-      "track_half": 1.078,
-      "front_z": 1.9,
-      "back_z": -1.579,
-      "center_y": 0.56
-    },
-    "kb": 556,
-    "tris": 8500
-  },
-  "white-delivery-van": {
-    "width": 2.345,
-    "height": 2.525,
-    "length": 5.55,
-    "wheels": {
-      "radius": 0.56,
-      "track_half": 0.882,
-      "front_z": 1.847,
-      "back_z": -1.75,
-      "center_y": 0.56
-    },
-    "kb": 511,
-    "tris": 8000
-  },
-  "white-box-truck": {
-    "width": 2.767,
-    "height": 3.498,
-    "length": 6.805,
-    "wheels": {
-      "radius": 0.56,
-      "track_half": 1.07,
-      "front_z": 1.819,
-      "back_z": -2.058,
-      "center_y": 0.56
-    },
-    "kb": 573,
-    "tris": 8500
-  },
-  "red-sport-bike-motorcycle": {
-    "width": 1.184,
-    "height": 1.462,
-    "length": 2.15,
-    "wheels": null,
-    "kb": 596,
-    "tris": 7500
-  },
-  "blue-sport-bike-motorcycle": {
-    "width": 0.925,
-    "height": 1.468,
-    "length": 2.155,
-    "wheels": null,
-    "kb": 584,
-    "tris": 7500
-  },
-  "racing-steering-wheel": {
-    "width": 0.341,
-    "height": 0.337,
-    "length": 0.148,
-    "wheels": null,
-    "kb": 250,
-    "tris": 4500
-  },
-  "modern-office-skyscraper": {
-    "width": 21.68,
-    "height": 54.48,
-    "length": 21.949,
-    "wheels": null,
-    "kb": 589,
-    "tris": 6000
-  },
-  "art-deco-skyscraper": {
-    "width": 11.95,
-    "height": 62.124,
-    "length": 10.505,
-    "wheels": null,
-    "kb": 596,
-    "tris": 6499
-  },
   "apartment-tower-block": {
-    "width": 16.281,
     "height": 36.499,
-    "length": 13.082,
-    "wheels": null,
     "kb": 604,
-    "tris": 5999
-  },
-  "hotel-building": {
-    "width": 20.722,
-    "height": 28.473,
-    "length": 17.849,
+    "length": 13.082,
+    "tris": 5999,
     "wheels": null,
-    "kb": 566,
-    "tris": 6000
+    "width": 16.281
   },
   "art-deco-apartment-building": {
-    "width": 13.27,
     "height": 24.074,
-    "length": 16.214,
-    "wheels": null,
     "kb": 429,
-    "tris": 5500
-  },
-  "stucco-apartment-building": {
-    "width": 12.207,
-    "height": 17.625,
-    "length": 12.783,
+    "length": 16.214,
+    "tris": 5500,
     "wheels": null,
-    "kb": 473,
-    "tris": 5500
+    "width": 13.27
   },
-  "modern-house-exterior": {
-    "width": 18.514,
-    "height": 3.925,
-    "length": 17.914,
+  "art-deco-skyscraper": {
+    "height": 62.124,
+    "kb": 596,
+    "length": 10.505,
+    "tris": 6499,
     "wheels": null,
-    "kb": 446,
-    "tris": 6000
-  },
-  "beach-house-on-stilts": {
-    "width": 14.364,
-    "height": 11.576,
-    "length": 17.977,
-    "wheels": null,
-    "kb": 500,
-    "tris": 5500
+    "width": 11.95
   },
   "auto-repair-garage": {
-    "width": 14.002,
     "height": 6.751,
-    "length": 14.047,
-    "wheels": null,
     "kb": 368,
-    "tris": 5500
-  },
-  "three-car-garage": {
-    "width": 12.06,
-    "height": 7.137,
-    "length": 10.582,
+    "length": 14.047,
+    "tris": 5500,
     "wheels": null,
-    "kb": 331,
-    "tris": 5000
+    "width": 14.002
   },
-  "small-retail-shop-building": {
-    "width": 13.0,
-    "height": 7.68,
-    "length": 8.898,
+  "beach-house-on-stilts": {
+    "height": 11.576,
+    "kb": 500,
+    "length": 17.977,
+    "tris": 5500,
     "wheels": null,
-    "kb": 286,
-    "tris": 5000
+    "width": 14.364
   },
-  "coconut-palm-tree": {
-    "width": 5.971,
-    "height": 11.632,
-    "length": 5.962,
-    "wheels": null,
-    "kb": 356,
-    "tris": 5000
+  "black-and-white-police-car": {
+    "height": 1.632,
+    "kb": 551,
+    "length": 4.949,
+    "tris": 8500,
+    "wheels": {
+      "back_z": -1.291,
+      "center_y": 0.56,
+      "front_z": 1.435,
+      "radius": 0.56,
+      "track_half": 0.807
+    },
+    "width": 2.059
   },
-  "lifeguard-tower": {
-    "width": 4.952,
-    "height": 5.813,
-    "length": 5.341,
-    "wheels": null,
-    "kb": 337,
-    "tris": 4500
+  "black-sedan-car": {
+    "height": 1.542,
+    "kb": 548,
+    "length": 4.762,
+    "tris": 8000,
+    "wheels": {
+      "back_z": -1.344,
+      "center_y": 0.56,
+      "front_z": 1.47,
+      "radius": 0.56,
+      "track_half": 0.837
+    },
+    "width": 2.03
   },
-  "luxury-motor-yacht": {
-    "width": 4.764,
-    "height": 8.022,
-    "length": 19.021,
-    "wheels": null,
-    "kb": 397,
-    "tris": 6000
+  "black-suv": {
+    "height": 2.181,
+    "kb": 561,
+    "length": 4.922,
+    "tris": 8499,
+    "wheels": {
+      "back_z": -1.256,
+      "center_y": 0.56,
+      "front_z": 1.435,
+      "radius": 0.56,
+      "track_half": 0.908
+    },
+    "width": 2.3
   },
-  "modern-led-street-light": {
-    "width": 1.234,
-    "height": 7.408,
-    "length": 3.856,
-    "wheels": null,
-    "kb": 197,
-    "tris": 3509
+  "blank-roadside-billboard": {
+    "file_kb": 895,
+    "height": 9.2,
+    "length": 1.673,
+    "width": 6.954
   },
-  "double-arm-street-lamp": {
-    "width": 4.342,
-    "height": 7.802,
-    "length": 0.866,
+  "blue-sport-bike-motorcycle": {
+    "height": 1.468,
+    "kb": 584,
+    "length": 2.155,
+    "tris": 7500,
     "wheels": null,
-    "kb": 179,
-    "tris": 3591
+    "width": 0.925
   },
-  "three-lamp-traffic-light": {
-    "width": 0.334,
-    "height": 1.153,
-    "length": 0.339,
-    "wheels": null,
-    "kb": 213,
-    "tris": 3532
+  "boxwood-hedge-section": {
+    "file_kb": 232,
+    "height": 1.456,
+    "length": 1.092,
+    "width": 3.216
+  },
+  "building-under-construction": {
+    "file_kb": 723,
+    "height": 20.0,
+    "length": 15.069,
+    "width": 14.543
   },
   "bus-stop-shelter": {
-    "width": 3.179,
     "height": 2.923,
-    "length": 1.921,
-    "wheels": null,
     "kb": 254,
-    "tris": 3500
-  },
-  "wooden-park-bench": {
-    "width": 1.923,
-    "height": 1.244,
-    "length": 1.021,
+    "length": 1.921,
+    "tris": 3500,
     "wheels": null,
-    "kb": 227,
-    "tris": 3557
-  },
-  "red-fire-hydrant": {
-    "width": 0.566,
-    "height": 0.884,
-    "length": 0.457,
-    "wheels": null,
-    "kb": 258,
-    "tris": 3486
-  },
-  "red-octagonal-stop-sign": {
-    "width": 1.112,
-    "height": 2.757,
-    "length": 1.113,
-    "wheels": null,
-    "kb": 221,
-    "tris": 3496
+    "width": 3.179
   },
   "car_concept": {
-    "width": 2.849,
     "height": 1.366,
-    "length": 4.55,
     "kb": 3029,
-    "tris": 56860
+    "length": 4.55,
+    "tris": 56860,
+    "width": 2.849
+  },
+  "city-transit-bus": {
+    "file_kb": 725,
+    "height": 4.004,
+    "length": 10.6,
+    "width": 3.419
+  },
+  "coconut-palm-tree": {
+    "height": 11.632,
+    "kb": 356,
+    "length": 5.962,
+    "tris": 5000,
+    "wheels": null,
+    "width": 5.971
+  },
+  "concrete-cube-planter": {
+    "file_kb": 167,
+    "height": 0.92,
+    "length": 0.921,
+    "width": 0.921
+  },
+  "concrete-jersey-barrier": {
+    "file_kb": 166,
+    "height": 1.266,
+    "length": 1.054,
+    "width": 2.6
+  },
+  "corner-cafe-building": {
+    "file_kb": 795,
+    "height": 11.0,
+    "length": 10.319,
+    "width": 11.454
+  },
+  "diesel-passenger-railcar": {
+    "file_kb": 861,
+    "height": 6.232,
+    "length": 18.0,
+    "width": 4.245
+  },
+  "double-arm-street-lamp": {
+    "height": 7.802,
+    "kb": 179,
+    "length": 0.866,
+    "tris": 3591,
+    "wheels": null,
+    "width": 4.342
+  },
+  "elevated-metro-station": {
+    "file_kb": 983,
+    "height": 22.083,
+    "length": 33.847,
+    "width": 34.0
+  },
+  "fern-bush": {
+    "file_kb": 263,
+    "height": 0.967,
+    "length": 1.091,
+    "width": 1.123
+  },
+  "forklift": {
+    "file_kb": 859,
+    "height": 2.469,
+    "length": 3.3,
+    "width": 1.268
+  },
+  "glass-office-building": {
+    "file_kb": 780,
+    "height": 34.0,
+    "length": 20.07,
+    "width": 21.675
+  },
+  "grand-tourer-coupe": {
+    "height": 1.462,
+    "kb": 597,
+    "length": 4.681,
+    "tris": 8500,
+    "wheels": {
+      "back_z": -1.422,
+      "center_y": 0.56,
+      "front_z": 1.482,
+      "radius": 0.56,
+      "track_half": 0.956
+    },
+    "width": 2.121
+  },
+  "gt-race-car": {
+    "height": 1.286,
+    "kb": 588,
+    "length": 4.55,
+    "tris": 8500,
+    "wheels": {
+      "back_z": -1.436,
+      "center_y": 0.56,
+      "front_z": 1.31,
+      "radius": 0.56,
+      "track_half": 0.933
+    },
+    "width": 2.1
+  },
+  "hotel-building": {
+    "height": 28.473,
+    "kb": 566,
+    "length": 17.849,
+    "tris": 6000,
+    "wheels": null,
+    "width": 20.722
+  },
+  "leather-briefcase": {
+    "file_kb": 506,
+    "height": 0.384,
+    "length": 0.108,
+    "width": 0.42
+  },
+  "lifeguard-tower": {
+    "height": 5.813,
+    "kb": 337,
+    "length": 5.341,
+    "tris": 4500,
+    "wheels": null,
+    "width": 4.952
+  },
+  "luxury-motor-yacht": {
+    "height": 8.022,
+    "kb": 397,
+    "length": 19.021,
+    "tris": 6000,
+    "wheels": null,
+    "width": 4.764
+  },
+  "mid-rise-office-building": {
+    "file_kb": 948,
+    "height": 22.0,
+    "length": 18.242,
+    "width": 16.297
+  },
+  "modern-gas-station": {
+    "file_kb": 833,
+    "height": 6.29,
+    "length": 15.634,
+    "width": 18.0
+  },
+  "modern-house-exterior": {
+    "height": 3.925,
+    "kb": 446,
+    "length": 17.914,
+    "tris": 6000,
+    "wheels": null,
+    "width": 18.514
+  },
+  "modern-led-street-light": {
+    "height": 7.408,
+    "kb": 197,
+    "length": 3.856,
+    "tris": 3509,
+    "wheels": null,
+    "width": 1.234
+  },
+  "modern-muscle-car": {
+    "height": 1.456,
+    "kb": 549,
+    "length": 4.785,
+    "tris": 8500,
+    "wheels": {
+      "back_z": -1.334,
+      "center_y": 0.56,
+      "front_z": 1.438,
+      "radius": 0.56,
+      "track_half": 0.909
+    },
+    "width": 2.237
+  },
+  "modern-office-skyscraper": {
+    "height": 54.48,
+    "kb": 589,
+    "length": 21.949,
+    "tris": 6000,
+    "wheels": null,
+    "width": 21.68
+  },
+  "modern-passenger-train-coach": {
+    "file_kb": 897,
+    "height": 4.597,
+    "length": 17.5,
+    "width": 2.966
+  },
+  "modern-police-station": {
+    "file_kb": 712,
+    "height": 13.5,
+    "length": 14.519,
+    "width": 17.066
+  },
+  "outdoor-vending-machine": {
+    "file_kb": 265,
+    "height": 1.981,
+    "length": 1.091,
+    "width": 1.139
+  },
+  "paramedic-response-suv": {
+    "file_kb": 772,
+    "height": 2.766,
+    "length": 4.95,
+    "width": 2.423
+  },
+  "patio-umbrella": {
+    "file_kb": 236,
+    "height": 2.849,
+    "length": 2.722,
+    "width": 2.784
+  },
+  "plastic-water-filled-barrier": {
+    "file_kb": 221,
+    "height": 1.256,
+    "length": 0.731,
+    "width": 2.002
+  },
+  "police-motorcycle": {
+    "file_kb": 854,
+    "height": 1.693,
+    "length": 2.25,
+    "width": 1.084
+  },
+  "police-suv": {
+    "height": 2.384,
+    "kb": 522,
+    "length": 4.983,
+    "tris": 8500,
+    "wheels": {
+      "back_z": -1.509,
+      "center_y": 0.56,
+      "front_z": 1.378,
+      "radius": 0.56,
+      "track_half": 0.876
+    },
+    "width": 2.292
+  },
+  "public-recycling-bin-station": {
+    "file_kb": 227,
+    "height": 1.25,
+    "length": 0.883,
+    "width": 1.846
+  },
+  "racing-steering-wheel": {
+    "height": 0.337,
+    "kb": 250,
+    "length": 0.148,
+    "tris": 4500,
+    "wheels": null,
+    "width": 0.341
+  },
+  "red-fire-hydrant": {
+    "height": 0.884,
+    "kb": 258,
+    "length": 0.457,
+    "tris": 3486,
+    "wheels": null,
+    "width": 0.566
+  },
+  "red-octagonal-stop-sign": {
+    "height": 2.757,
+    "kb": 221,
+    "length": 1.113,
+    "tris": 3496,
+    "wheels": null,
+    "width": 1.112
+  },
+  "red-sport-bike-motorcycle": {
+    "height": 1.462,
+    "kb": 596,
+    "length": 2.15,
+    "tris": 7500,
+    "wheels": null,
+    "width": 1.184
+  },
+  "red-sports-car": {
+    "height": 1.269,
+    "kb": 567,
+    "length": 4.481,
+    "tris": 8500,
+    "wheels": {
+      "back_z": -1.414,
+      "center_y": 0.56,
+      "front_z": 1.281,
+      "radius": 0.56,
+      "track_half": 0.858
+    },
+    "width": 2.11
+  },
+  "road-barricade": {
+    "file_kb": 237,
+    "height": 1.385,
+    "length": 0.73,
+    "width": 2.2
+  },
+  "round-green-bush": {
+    "file_kb": 302,
+    "height": 1.396,
+    "length": 1.388,
+    "width": 1.369
+  },
+  "small-retail-shop-building": {
+    "height": 7.68,
+    "kb": 286,
+    "length": 8.898,
+    "tris": 5000,
+    "wheels": null,
+    "width": 13.0
+  },
+  "steel-scaffolding-section": {
+    "file_kb": 311,
+    "height": 4.601,
+    "length": 2.049,
+    "width": 2.174
+  },
+  "stone-garden-fountain": {
+    "file_kb": 648,
+    "height": 3.2,
+    "length": 2.307,
+    "width": 2.277
+  },
+  "street-food-kiosk": {
+    "file_kb": 748,
+    "height": 3.4,
+    "length": 3.548,
+    "width": 3.302
+  },
+  "stucco-apartment-building": {
+    "height": 17.625,
+    "kb": 473,
+    "length": 12.783,
+    "tris": 5500,
+    "wheels": null,
+    "width": 12.207
+  },
+  "three-car-garage": {
+    "height": 7.137,
+    "kb": 331,
+    "length": 10.582,
+    "tris": 5000,
+    "wheels": null,
+    "width": 12.06
+  },
+  "three-lamp-traffic-light": {
+    "height": 1.153,
+    "kb": 213,
+    "length": 0.339,
+    "tris": 3532,
+    "wheels": null,
+    "width": 0.334
+  },
+  "ticket-vending-machine": {
+    "file_kb": 548,
+    "height": 2.05,
+    "length": 1.02,
+    "width": 0.975
+  },
+  "unmarked-police-sedan": {
+    "file_kb": 682,
+    "height": 1.983,
+    "length": 4.82,
+    "width": 2.929
+  },
+  "wheeled-trash-bin": {
+    "file_kb": 225,
+    "height": 1.12,
+    "length": 0.774,
+    "width": 0.677
+  },
+  "white-ambulance": {
+    "height": 3.132,
+    "kb": 556,
+    "length": 5.65,
+    "tris": 8500,
+    "wheels": {
+      "back_z": -1.579,
+      "center_y": 0.56,
+      "front_z": 1.9,
+      "radius": 0.56,
+      "track_half": 1.078
+    },
+    "width": 2.9
+  },
+  "white-box-truck": {
+    "height": 3.498,
+    "kb": 573,
+    "length": 6.805,
+    "tris": 8500,
+    "wheels": {
+      "back_z": -2.058,
+      "center_y": 0.56,
+      "front_z": 1.819,
+      "radius": 0.56,
+      "track_half": 1.07
+    },
+    "width": 2.767
+  },
+  "white-delivery-van": {
+    "height": 2.525,
+    "kb": 511,
+    "length": 5.55,
+    "tris": 8000,
+    "wheels": {
+      "back_z": -1.75,
+      "center_y": 0.56,
+      "front_z": 1.847,
+      "radius": 0.56,
+      "track_half": 0.882
+    },
+    "width": 2.345
+  },
+  "wooden-park-bench": {
+    "height": 1.244,
+    "kb": 227,
+    "length": 1.021,
+    "tris": 3557,
+    "wheels": null,
+    "width": 1.923
+  },
+  "wooden-straw-broom": {
+    "file_kb": 266,
+    "height": 1.35,
+    "length": 0.28,
+    "width": 0.352
+  },
+  "yellow-excavator": {
+    "file_kb": 814,
+    "height": 4.067,
+    "length": 6.2,
+    "width": 2.278
+  },
+  "yellow-hard-hat": {
+    "file_kb": 173,
+    "height": 0.194,
+    "length": 0.301,
+    "width": 0.26
+  },
+  "yellow-taxi-cab": {
+    "height": 1.771,
+    "kb": 582,
+    "length": 4.725,
+    "tris": 8000,
+    "wheels": {
+      "back_z": -1.398,
+      "center_y": 0.56,
+      "front_z": 1.436,
+      "radius": 0.56,
+      "track_half": 0.832
+    },
+    "width": 2.066
   }
 }

@@ -1,54 +1,39 @@
-# Sunbay Drift (`v2.0.0`)
+# Sunbay Drift v3.0.0
 
-Open-world native **Godot 4.8** 3D coastal driving & action sandbox for **Android** (`arm64-v8a`, OpenGL ES 3 / `GL Compatibility`).
+Open-world 3D coastal driving & action sandbox built with **Godot 4.8-stable** targeting **Android (`arm64-v8a`, Mobile Vulkan renderer)** with **GL Compatibility** desktop fallback.
 
----
+## Download Android APK
+- **Latest Release (`v3.0.0`):** https://github.com/shivamchess/sunbay-drift/releases/tag/v3.0.0
 
-## What's New in `v2.0.0` (Full Realism Overhaul & Bug Fix Pass)
-- **Real HD CC0 3D Assets (Zero Cartoon Toy Blocks or Code-Drawn Models):** Replaced all blocky Kenney vehicles/buildings and primitive Blender boxes with **37 optimized HD CC0 3D models** from **Khronos** (`CarConcept.glb` with real interior, red leather seats, wipers, steering wheel & spinning/steering wheels) and **Mint** (GT3 race car, Solaris GT sports car, V8 muscle car, Grand Tourer, black SUV, executive sedan, black-and-white Police Interceptor, SWAT SUV, yellow taxi, ambulance, delivery van, box truck, **red & blue sport motorcycles**, **racing steering wheel**, glass office & Art Deco skyscrapers, hotels, stucco & Art Deco apartments, modern coastal villas, beachfront stilt houses, auto-repair garage, coconut palms, lifeguard tower, luxury bay yachts, street lamps, traffic signal heads, bus stops, park benches, fire hydrants, and stop signs).
-- **Real Photographed PBR Textures & Pure-Sky HDRIs:** Upgraded roads, crosswalks, smooth expansion-joint sidewalks, beach sand, coastal grass, and wooden boardwalk piers to **AmbientCG CC0 PBR** (`Color`, `NormalGL`, `Roughness`, `AO`). Replaced procedural sky with **Poly Haven CC0 HDRIs** (`kloofendal_48d_partly_cloudy_puresky`, `belfast_sunset_puresky`, `qwantani_night_puresky`) with **ACES tonemapping**, 2048px split PCF shadows, MSAA 2x, and real-time HDRI-synced ocean Fresnel reflections.
-- **Real Looping Walking Animations & Animated 3P/1P Player:** Fixed a critical bug where every GLB skeletal animation had `LOOP_NONE` (causing NPCs to play `Walk` once for 1.3s and freeze into sliding statues), grounded character feet flush at `y = 0.0` at full adult height (`1.80m` instead of floating `0.65m` tall hobbits), scaled animation `speed_scale` to match movement speed, added `HitRecieve` recovery & clean `Death` transitions, added an **animated `Soldier.glb` player rig** with **GTA-style over-the-shoulder 3P camera** + **`CAM: 3P / 1P` toggle**, `BoneAttachment3D` weapons, head-bob, muzzle light, reload dip, and surface-aware footstep SFX (`stone`, `wood`, `sand`).
-- **Real Recorded CC0 Audio:** Replaced synthetic sine-wave audio with real recorded **OpenGameArt CC0** engine loops (car, bike, truck), gunshots (pistol, shotgun), siren, ocean waves, and footsteps.
-- **Major Gameplay, Physics & UI Fixes:**
-  - Removed fake floating `BoxMesh` hood/mirrors/A-pillars in 1P driving view; `CarConcept` uses its real sculpted interior + steering wheel, and Mint cars mount the real CC0 `racing-steering-wheel.glb`.
-  - Fixed initial spawn crash trigger (`_spawn_grace = 1.4s`), wheel grounding/radius sizing from `asset_bounds.json`, speed-sensitive steering, 5-speed RPM gear-shift audio pitch, and ground-raycasted `exit_vehicle()` with yaw sync.
-  - Added **police raycast line-of-sight** (no shooting through buildings!), enemy muzzle flashes & bullet tracers, whisker obstacle-avoidance steering for both police cruisers and pedestrians, and `OmniLight3D` flashing red/blue police strobes reflecting on night asphalt.
-  - Fixed `sunbay_drift` **pause menu** to actually pause the simulation tree (`PROCESS_MODE_ALWAYS` on HUD), responsive screen anchors across aspect ratios, touch-vs-button isolation, `RELOAD` button, toast deduplication, and building footprints + pier/repair bay markers on the **2D Minimap**.
-  - Fixed hardcoded export path in `export_presets.cfg` (`build/sunbay_drift.apk`, `versionCode 3`, `versionName "2.0.0"`).
+## What's New in v3.0.0
+- **Expanded Coastal City (20 Blocks):** 6×5 avenue grid (~840×620 m outer terrain & ocean bay) with distinct districts: **Downtown Glass Skyline**, **Oceanfront Beach & Twin Piers**, **Central Park with Stone Fountains**, **Construction Site District**, **Modern Police Station HQ**, **Modern Gas Station**, **Corner Cafes**, **Auto Repair Garage**, and **Palm Drive Villas**.
+- **Elevated Metro Transit System:** Pale concrete portal viaduct straddling avenues, dual steel rails + `MultiMeshInstance3D` sleepers, **3 twin-platform glass-arch stations** with walkable ramps & LED arrival boards, and an **animated 3-car modern train** (lead/tail railcars + passenger coach) with recessed sliding doors that slows/stops at stations and lets the player **board and ride** across the city.
+- **Vehicle Hinged Doors, Crush Physics & Enter/Exit:**
+  - Real separated left/right doors & hood on `CarConcept` swing cleanly open/shut on Blender-measured hinges during enter/exit and crash unlatching.
+  - Contact-based vertex-level **body crush deformation**, popped hood & engine smoke, detached painted debris shards, contact AO decals, dual-layer metallic-flake clearcoat paint shader, and persistent tire skid marks.
+  - Visible seated driver/rider mesh (no instant player disappearance!) with walk-to-door entry sequence.
+- **Tumbling Ragdoll Physics & Contact-Only Collisions:** Removed the broken 3 m proximity instant-kill aura — vehicles now trigger real impact damage & impulse only on actual physics contact (`_on_body_entered`), launching NPCs via a safe `RigidBody3D` tumbling capsule ragdoll (capped at 6 active simultaneously for Android performance).
+- **Physical Ballistic Guns:** Pooled projectiles with travel velocity, gravity drop, air drag, headshot/leg-hit zones (leg hits cause limping!), ricochet sparks, bullet-hole decals, progressive recoil/spread bloom, and ejected spinning brass shell casings.
+- **Wind-Animated 3D Grass & Shaders:** Batched `MultiMeshInstance3D` curved grass tufts across parks, lawns, and medians with distance culling, AgX filmic tonemapping, subtle bloom/glow, world-space grainy wet asphalt tarmac shader with subtle damp puddles, and local `ReflectionProbe`s on Android Vulkan.
+- **Smart Traffic, Diverse Workers & Police Dispatch:**
+  - Graph-based autonomous traffic turning at intersections with blinking turn signals and red-light/obstacle braking (including a city transit bus, unmarked/marked police cars, police motorcycle, paramedic SUV, ambulance, taxi, and coupes).
+  - Cohesive realistic uniform variants with attached 3D gear: **construction workers** (yellow hardhats), **street cleaners** (brooms), **commuters** (briefcases), **paramedics**, **beachgoers**, and **police/SWAT**.
+  - **No random foot-cop spawns:** wanted stars dispatch police cruisers from off-screen roads that brake, swing doors open, and physically deploy 2 uniformed officers.
+- **Full Obstacle Collision:** Solid colliders on palm trunks, street lamps, benches, planters, kiosks, vending machines, billboards, construction barriers, metro pillars, and breakable hydrants/stop signs/trash bins/cones.
+- **Modern Mobile HUD:** Safe-area aware frosted glassmorphic pills, circular **radial arc speedometer** (speed/RPM/gear/hull), expanded GPS minimap with **live Metro loop & train dot**, segmented HP + armor bars, floating touch joystick, and contextual `ENTER` / `BOARD METRO` pills.
 
-## Controls
-- **On Foot:** Left joystick to walk/sprint (`WASD` + `Shift`), swipe right side to aim, **FIRE** (`Left-Click`), **RELOAD** (`R`), weapon cycle **PISTOL / SMG / SHOTGUN** (`Q`), **JUMP** (`Space`), **CAM: 3P / 1P** (`V`), **ENTER** near any vehicle (`E`).
-- **Driving:** Left/Right steering arrows (`A`/`D`), **GAS** (`W`), **BRAKE / REV** (`S`), **DRIFT** (`Space`), **CAM: 3P / 1P**, **EXIT**.
+## Screenshots (v3.0.0)
+| | |
+|---|---|
+| ![Menu Sunset](screenshots/01_menu_sunset.png) | ![On-Foot Plaza](screenshots/02_onfoot_3p_grass_plaza.png) |
+| ![CarConcept Hinged Door](screenshots/03_car_door_open.png) | ![Driving Radial HUD](screenshots/04_driving_radial_hud.png) |
+| ![Elevated Metro Station & Train](screenshots/05_metro_station_train.png) | ![Central Park 3D Grass](screenshots/06_central_park_3d_grass.png) |
+| ![Construction Site](screenshots/07_construction_site.png) | ![Night Police Dispatch](screenshots/08_night_police_dispatch.png) |
+| ![Crash Crush Physics](screenshots/09_crash_crush_ragdoll.png) | ![Aerial City Overview](screenshots/10_aerial_expanded_city.png) |
 
-## In-Engine 3D Screenshots (`v2.0.0`)
-
-| Sunset Skyline & Hero Supercars Menu | On-Foot 3P Animated Walk & Supercar Plaza |
-| :---: | :---: |
-| ![Sunset Menu](screenshots/01_menu_sunset.png) | ![On-Foot 3P Walk](screenshots/02_onfoot_3p_walk.png) |
-
-| On-Foot 1P Downtown Art Deco Skyline | CarConcept 3P Drift & Tire Smoke |
-| :---: | :---: |
-| ![On-Foot 1P Downtown](screenshots/03_onfoot_1p_downtown.png) | ![CarConcept 3P Drift](screenshots/04_concept_3p_drift.png) |
-
-| CarConcept Real 1P Interior Cockpit | Midnight Police Strobes & Pure Night HDRI |
-| :---: | :---: |
-| ![CarConcept 1P Cockpit](screenshots/05_concept_1p_cockpit.png) | ![Night Police Lights](screenshots/06_night_police_lights.png) |
-
-| Daylight Bay, Yacht, Pier & Sport Bike | Aerial Downtown Skyline & Crosswalks |
-| :---: | :---: |
-| ![Day Beach Pier Bike](screenshots/07_day_beach_pier_bike.png) | ![Aerial City Overview](screenshots/08_aerial_city_overview.png) |
-
-## Open-Source Asset Credits
-- **Khronos glTF Sample Assets (CC0):** `CarConcept.glb` (public domain automotive concept by Unity Fan / Khronos)
-- **Mint Free 3D Models (CC0 1.0):** HD realistic cars, police cruisers, taxis, vans, trucks, sport motorcycles, racing steering wheel, skyscrapers, apartments, villas, repair shop, lifeguard tower, luxury yachts, palms, street lamps, traffic lights, and street furniture
-- **AmbientCG (CC0 1.0):** PBR `Color`, `NormalGL`, `Roughness`, `AO` textures (`Asphalt033`, `Concrete049`, `Grass004`, `Ground054`, `Planks040`, `PavingStones153`)
-- **Poly Haven (CC0 1.0):** Panoramic HDRIs (`kloofendal_48d_partly_cloudy_puresky`, `belfast_sunset_puresky`, `qwantani_night_puresky`)
-- **Quaternius (CC0 1.0):** Rigged civilian characters (`casual`, `hoodie`, `business`, `swat`) & weapons (`pistol`, `smg`, `shotgun`)
-- **Three.js Examples (MIT / Mixamo):** `Soldier.glb` animated tactical character rig
-- **Kenney (CC0 1.0):** Traffic cone prop (`cone.glb`)
-- **OpenGameArt (CC0 1.0):** Real recorded engine loops, gunshots, siren, ocean waves, and footstep foley
-- **Fonts:** Barlow Condensed, Inter, JetBrains Mono (Google Fonts)
-
-## Building the Android APK
-1. Open the project in **Godot 4.8** (with Android export templates installed and Android SDK configured).
-2. Export preset **Android** outputs `build/sunbay_drift.apk` (`arm64-v8a`, `versionCode 3`, `versionName "2.0.0"`).
+## Assets & Credits (CC0 1.0 / MIT)
+- **Vehicles, Buildings, Metro Station, Train & Props (71 optimized GLBs):** Khronos `CarConcept` (CC0), Mint 3D Realistic Catalog (CC0)
+- **Animated Characters & Gear:** Three.js / Mixamo `Soldier.glb` (MIT) with 7 generated realistic uniform textures + attached CC0 props (`yellow-hard-hat`, `leather-briefcase`, `wooden-straw-broom`, guns)
+- **PBR Textures & HDRIs:** AmbientCG (CC0), Poly Haven pure-sky HDRIs (CC0)
+- **Audio:** OpenGameArt (CC0) WAV SFX & engine loops
+- **Engine & CI:** Godot 4.8-stable, automated Android APK build via `.github/workflows/build-android.yml`

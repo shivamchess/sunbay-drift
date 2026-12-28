@@ -2,46 +2,48 @@ extends Node3D
 
 var foot_player: FootPlayer
 var hud: SunbayHUD
+var ballistics: BallisticsSystem
+var metro: MetroSystem
+var grass_field: GrassField
+
 var _menu_cam: Camera3D
 var _menu_t: float = 0.0
 var _sky_mat: PanoramaSkyMaterial
 var _env: Environment
 var _sun: DirectionalLight3D
 var _water_mat: ShaderMaterial
+var _road_mat: ShaderMaterial
 var _yachts: Array[Node3D] = []
 var _hdris: Dictionary = {}
 var _active_hdri_key: String = ""
-
-# Live Traffic Signal bulbs [ns_red, ns_yel, ns_grn, ew_red, ew_yel, ew_grn]
 var _signal_bulbs: Array[Array] = []
-
-# Mission checkpoint beacon & repair bay
 var _mission_beacon: Node3D
-var _repair_pos := Vector3(49.0, 0.2, 16.0)
 var _repair_cooldown: float = 0.0
+var _near_station: bool = false
+var _near_station_name: String = ""
 
-const ROAD_XS := [-96.0, -32.0, 32.0, 96.0]
-const ROAD_ZS := [-84.0, -24.0, 36.0, 96.0]
-const ROAD_W := 13.0
+const ROAD_XS := TrafficGraph.ROAD_XS
+const ROAD_ZS := TrafficGraph.ROAD_ZS
+const ROAD_W := TrafficGraph.ROAD_W
 
 const MISSIONS := [
 	{
 		"title": "COASTAL SPRINT",
-		"reward": 400,
+		"reward": 500,
 		"area": "PIER DISTRICT",
-		"points": [Vector3(0.0, 0.2, 36.0), Vector3(32.0, 0.2, -24.0), Vector3(32.0, 0.2, -108.0)],
+		"points": [Vector3(0.0, 0.25, 36.0), Vector3(32.0, 0.25, -24.0), Vector3(32.0, 0.25, -108.0)],
 	},
 	{
-		"title": "AUTO REPAIR RUN",
-		"reward": 550,
+		"title": "METRO EXPRESS",
+		"reward": 650,
+		"area": "CENTRAL PARK",
+		"points": [Vector3(-32.0, 0.25, 36.0), Vector3(-96.0, 0.25, 36.0), Vector3(-96.0, 0.25, -24.0)],
+	},
+	{
+		"title": "HQ RESPONSE",
+		"reward": 850,
 		"area": "EAST PLAZA",
-		"points": [Vector3(-14.0, 0.2, 36.0), Vector3(32.0, 0.2, 36.0), Vector3(49.0, 0.2, 16.0)],
-	},
-	{
-		"title": "BAYSIDE CIRCUIT",
-		"reward": 800,
-		"area": "SOUTH HIGHWAY",
-		"points": [Vector3(-32.0, 0.2, -84.0), Vector3(-96.0, 0.2, -24.0), Vector3(-32.0, 0.2, 96.0)],
+		"points": [Vector3(32.0, 0.25, 36.0), Vector3(52.0, 0.25, 20.0), Vector3(128.0, 0.25, -12.0)],
 	},
 ]
 
@@ -50,14 +52,22 @@ func _ready() -> void:
 	GameState.reset_refs()
 	GameState.world_root = self
 	GameState.init_fx_pool(self)
+
+	ballistics = BallisticsSystem.new()
+	add_child(ballistics)
+	GameState.ballistics = ballistics
+
 	_setup_sun_and_sky()
-	_build_ground_roads_and_beach()
+	_build_ground_roads_curbs_and_beach()
 	_build_realistic_bay_water()
-	_build_downtown_and_villas()
-	_build_repair_bay_and_props()
+	_build_districts_and_buildings()
+	_build_grass_and_landscaping()
+	_build_street_dressing_and_props()
 	_build_streetlamps_and_signals()
+	_build_metro()
+	_build_reflection_probes()
 	_spawn_vehicles_and_traffic()
-	_spawn_npcs_and_police()
+	_spawn_workers_and_citizens()
 	_build_mission_beacon()
 	_setup_ocean_ambience()
 	_setup_player_and_hud()
@@ -71,8 +81,7 @@ func _pbr_mat(prefix: String, uv := Vector3(1, 1, 1), rough: float = 0.88, tint 
 	var n_path := "res://assets/textures/pbr/%s_normalgl.jpg" % prefix
 	var r_path := "res://assets/textures/pbr/%s_roughness.jpg" % prefix
 	var a_path := "res://assets/textures/pbr/%s_ambientocclusion.jpg" % prefix
-	if ResourceLoader.exists(c_path):
-		m.albedo_texture = load(c_path)
+	if ResourceLoader.exists(c_path): m.albedo_texture = load(c_path)
 	if ResourceLoader.exists(n_path):
 		m.normal_enabled = true
 		m.normal_texture = load(n_path)
@@ -85,15 +94,18 @@ func _pbr_mat(prefix: String, uv := Vector3(1, 1, 1), rough: float = 0.88, tint 
 	if ResourceLoader.exists(a_path):
 		m.ao_enabled = true
 		m.ao_texture = load(a_path)
-		m.ao_light_affect = 0.42
+		m.ao_light_affect = 0.45
 	m.uv1_scale = uv
 	return m
 
 
-func _static_box(size: Vector3, pos: Vector3, mat: Material = null, rot_deg := Vector3.ZERO) -> StaticBody3D:
+func _static_box(size: Vector3, pos: Vector3, mat: Material = null, rot_deg := Vector3.ZERO, grp: String = "") -> StaticBody3D:
 	var sb := StaticBody3D.new()
 	sb.position = pos
 	sb.rotation_degrees = rot_deg
+	sb.collision_layer = 1
+	if grp != "":
+		sb.add_to_group(grp)
 	var col := CollisionShape3D.new()
 	var b := BoxShape3D.new()
 	b.size = size
@@ -117,10 +129,11 @@ func _add_flat(size: Vector3, pos: Vector3, mat: Material) -> void:
 	bm.material = mat
 	mi.mesh = bm
 	mi.position = pos
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 
 
-func _spawn_hd(slug: String, pos: Vector3, rot_y: float = 0.0, add_col := false, add_to_minimap := false, col_inset: float = 0.90) -> Node3D:
+func _spawn_hd(slug: String, pos: Vector3, rot_y: float = 0.0, add_col := false, add_to_minimap := false, col_inset: float = 0.88, cyl_col := false, max_vis: float = 0.0, grp: String = "") -> Node3D:
 	var path := "res://assets/models/hd/%s.glb" % slug
 	var ps := load(path) as PackedScene
 	if not ps:
@@ -128,6 +141,8 @@ func _spawn_hd(slug: String, pos: Vector3, rot_y: float = 0.0, add_col := false,
 	var inst := ps.instantiate() as Node3D
 	inst.position = pos
 	inst.rotation_degrees = Vector3(0, rot_y, 0)
+	if max_vis > 0.0:
+		_apply_vis_range(inst, max_vis)
 	add_child(inst)
 
 	if add_col or add_to_minimap:
@@ -136,10 +151,57 @@ func _spawn_hd(slug: String, pos: Vector3, rot_y: float = 0.0, add_col := false,
 		var w := sz.z if swapped else sz.x
 		var d := sz.x if swapped else sz.z
 		if add_col:
-			_static_box(Vector3(w * col_inset, sz.y, d * col_inset), pos + Vector3(0, sz.y * 0.5, 0))
+			if cyl_col:
+				var sb := StaticBody3D.new()
+				sb.position = pos + Vector3(0, sz.y * 0.5, 0)
+				sb.collision_layer = 1
+				if grp != "": sb.add_to_group(grp)
+				var c := CollisionShape3D.new()
+				var cy := CylinderShape3D.new()
+				cy.radius = clampf(minf(w, d) * 0.16, 0.24, 0.52)
+				cy.height = maxf(sz.y, 1.0)
+				c.shape = cy
+				sb.add_child(c)
+				add_child(sb)
+			else:
+				_static_box(Vector3(w * col_inset, maxf(sz.y, 0.6), d * col_inset), pos + Vector3(0, sz.y * 0.5, 0), null, Vector3.ZERO, grp)
 		if add_to_minimap:
 			GameState.building_rects.append(Rect2(pos.x - w * 0.45, pos.z - d * 0.45, w * 0.9, d * 0.9))
 	return inst
+
+
+func _spawn_breakable(slug: String, pos: Vector3, rot_y: float = 0.0, mass_kg: float = 16.0) -> void:
+	var ps := load("res://assets/models/hd/%s.glb" % slug) as PackedScene
+	if not ps:
+		return
+	var sz := GameState.get_asset_size(slug, Vector3(0.6, 1.4, 0.6))
+	var rb := RigidBody3D.new()
+	rb.mass = mass_kg
+	rb.collision_layer = 8
+	rb.collision_mask = 1 | 2 | 4 | 8
+	rb.sleeping = true
+	rb.add_to_group("breakable")
+	if "hydrant" in slug:
+		rb.add_to_group("hydrant")
+	var col := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(maxf(sz.x * 0.6, 0.35), maxf(sz.y * 0.9, 0.6), maxf(sz.z * 0.6, 0.35))
+	col.shape = bs
+	col.position = Vector3(0, bs.size.y * 0.5, 0)
+	rb.add_child(col)
+	var m := ps.instantiate() as Node3D
+	rb.add_child(m)
+	add_child(rb)
+	rb.global_position = pos
+	rb.rotation_degrees = Vector3(0, rot_y, 0)
+
+
+func _apply_vis_range(n: Node, dist: float) -> void:
+	if n is GeometryInstance3D:
+		(n as GeometryInstance3D).visibility_range_end = dist
+		(n as GeometryInstance3D).visibility_range_end_margin = 16.0
+	for c in n.get_children():
+		_apply_vis_range(c, dist)
 
 
 func _setup_sun_and_sky() -> void:
@@ -150,7 +212,7 @@ func _setup_sun_and_sky() -> void:
 	var sky := Sky.new()
 	_sky_mat = PanoramaSkyMaterial.new()
 	_sky_mat.panorama = _hdris["sunset"]
-	_sky_mat.energy_multiplier = 0.82
+	_sky_mat.energy_multiplier = 0.88
 	sky.sky_material = _sky_mat
 	_active_hdri_key = "sunset"
 
@@ -159,16 +221,21 @@ func _setup_sun_and_sky() -> void:
 	_env.sky = sky
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	_env.ambient_light_energy = 0.36
-	_env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	_env.tonemap_exposure = 0.72
+	_env.ambient_light_energy = 0.40
+	# AgX filmic tonemapping for Unreal-like highlight roll-off!
+	_env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	_env.tonemap_exposure = 0.86
+	_env.glow_enabled = true
+	_env.glow_intensity = 0.38
+	_env.glow_bloom = 0.14
+	_env.glow_hdr_threshold = 1.05
 	_env.adjustment_enabled = true
-	_env.adjustment_contrast = 1.08
-	_env.adjustment_saturation = 1.06
+	_env.adjustment_contrast = 1.07
+	_env.adjustment_saturation = 1.08
 	_env.fog_enabled = true
-	_env.fog_light_color = Color(0.84, 0.62, 0.48)
-	_env.fog_density = 0.0014
-	_env.fog_sky_affect = 0.16
+	_env.fog_light_color = Color(0.84, 0.66, 0.52)
+	_env.fog_density = 0.0012
+	_env.fog_sky_affect = 0.18
 
 	var we := WorldEnvironment.new()
 	we.environment = _env
@@ -177,8 +244,8 @@ func _setup_sun_and_sky() -> void:
 	_sun = DirectionalLight3D.new()
 	_sun.shadow_enabled = true
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	_sun.directional_shadow_max_distance = 140.0
-	_sun.shadow_blur = 1.3
+	_sun.directional_shadow_max_distance = 155.0
+	_sun.shadow_blur = 1.35
 	add_child(_sun)
 	GameState.sun_light = _sun
 	_update_day_night_lighting()
@@ -193,116 +260,132 @@ func _update_day_night_lighting() -> void:
 	GameState.sun_dir = sdir
 
 	var day_t := clampf(elev * 2.1, 0.0, 1.0)
-	var sunset_t := clampf(1.0 - absf(elev - 0.14) / 0.28, 0.0, 1.0)
+	var sunset_t := clampf(1.0 - absf(elev - 0.16) / 0.30, 0.0, 1.0)
 
-	# Swap real Poly Haven HDRI panorama seamlessly by time of day!
-	var want_key := "night" if GameState.is_night else ("sunset" if sunset_t > 0.42 else "day")
+	var want_key := "night" if GameState.is_night else ("sunset" if sunset_t > 0.44 else "day")
 	if want_key != _active_hdri_key and _hdris.has(want_key) and _hdris[want_key]:
 		_sky_mat.panorama = _hdris[want_key]
 		_active_hdri_key = want_key
 
-	var sky_horizon := Color(0.05, 0.08, 0.16).lerp(Color(0.56, 0.70, 0.86), day_t).lerp(Color(0.88, 0.52, 0.32), sunset_t * 0.82)
-	var sky_zenith := Color(0.02, 0.04, 0.10).lerp(Color(0.12, 0.34, 0.68), day_t).lerp(Color(0.20, 0.24, 0.48), sunset_t * 0.65)
+	var sky_horizon := Color(0.05, 0.09, 0.18).lerp(Color(0.58, 0.72, 0.88), day_t).lerp(Color(0.95, 0.60, 0.36), sunset_t * 0.78)
+	var sky_zenith := Color(0.02, 0.04, 0.11).lerp(Color(0.14, 0.38, 0.72), day_t).lerp(Color(0.22, 0.30, 0.56), sunset_t * 0.62)
 
 	if elev > -0.04:
-		_sun.light_energy = lerpf(0.66, 1.18, day_t)
-		_sun.light_color = Color(1.0, 0.96, 0.88).lerp(Color(1.0, 0.66, 0.40), sunset_t * 0.72)
-		_sun.rotation_degrees = Vector3(-clampf(rad_to_deg(asin(clampf(elev, 0.10, 0.94))), 10.0, 70.0), rad_to_deg(atan2(-azim, -0.58)), 0.0)
-		_sky_mat.energy_multiplier = lerpf(0.78, 0.94, day_t)
-		_env.ambient_light_energy = lerpf(0.36, 0.46, day_t)
+		_sun.light_energy = lerpf(0.76, 1.24, day_t)
+		_sun.light_color = Color(1.0, 0.96, 0.88).lerp(Color(1.0, 0.70, 0.42), sunset_t * 0.68)
+		_sun.rotation_degrees = Vector3(-clampf(rad_to_deg(asin(clampf(elev, 0.12, 0.94))), 12.0, 70.0), rad_to_deg(atan2(-azim, -0.58)), 0.0)
+		_sky_mat.energy_multiplier = lerpf(0.86, 0.98, day_t)
+		_env.ambient_light_energy = lerpf(0.40, 0.50, day_t)
 	else:
-		# Crisp starlight coastal midnight — buildings & cars stay richly legible!
-		_sun.light_energy = 0.72
+		_sun.light_energy = 0.74
 		_sun.light_color = Color(0.66, 0.78, 1.0)
 		_sun.rotation_degrees = Vector3(-36.0, 32.0, 0.0)
-		_sky_mat.energy_multiplier = 0.92
+		_sky_mat.energy_multiplier = 0.95
 		_env.ambient_light_energy = 0.48
 
 	_env.fog_light_color = sky_horizon
-
+	if _road_mat:
+		_road_mat.set_shader_parameter("sky_refl_tint", sky_horizon)
+	if grass_field:
+		grass_field.set_sun_dir(sdir)
 	if _water_mat:
 		_water_mat.set_shader_parameter("sun_dir", sdir)
 		_water_mat.set_shader_parameter("sun_color", _sun.light_color)
 		_water_mat.set_shader_parameter("sky_horizon", sky_horizon)
 		_water_mat.set_shader_parameter("sky_zenith", sky_zenith)
 
-	var lamps_on := GameState.is_night or sunset_t > 0.50
+	var lamps_on := GameState.is_night or sunset_t > 0.48
 	for l in GameState.street_lights:
-		if is_instance_valid(l):
-			l.visible = lamps_on
+		if is_instance_valid(l): l.visible = lamps_on
 	for b in GameState.street_bulbs:
-		if is_instance_valid(b):
-			b.visible = lamps_on
+		if is_instance_valid(b): b.visible = lamps_on
 
 
-func _build_ground_roads_and_beach() -> void:
-	var grass := _pbr_mat("grass", Vector3(42, 34, 1), 0.94, Color(0.72, 0.80, 0.68), 0.25)
-	_static_box(Vector3(340, 1.0, 240), Vector3(0, -0.5, 26), grass)
+func _build_ground_roads_curbs_and_beach() -> void:
+	# Expanded terrain base blending cleanly toward coastal horizon!
+	var grass := _pbr_mat("grass", Vector3(88, 72, 1), 0.94, Color(0.56, 0.68, 0.48), 0.25)
+	_static_box(Vector3(840, 1.0, 620), Vector3(0, -0.5, 160), grass)
 
-	var sand := _pbr_mat("sand", Vector3(36, 8, 1), 0.96, Color(0.90, 0.83, 0.68), 0.30)
-	_static_box(Vector3(360, 0.9, 30), Vector3(0, -0.72, -108), sand, Vector3(-1.8, 0, 0))
+	# Golden beach sloping smoothly into ocean bay (Z < -96)
+	var sand := _pbr_mat("sand", Vector3(68, 10, 1), 0.96, Color(0.90, 0.82, 0.66), 0.30)
+	_static_box(Vector3(860, 0.9, 32), Vector3(0, -0.72, -112), sand, Vector3(-1.8, 0, 0))
 
-	var asphalt_ew := _pbr_mat("asphalt", Vector3(24, 1.1, 1), 0.84, Color(0.54, 0.55, 0.58), 0.30)
-	var asphalt_ns := _pbr_mat("asphalt", Vector3(1.1, 18, 1), 0.84, Color(0.54, 0.55, 0.58), 0.30)
-	var stripe_y := StandardMaterial3D.new()
-	stripe_y.albedo_color = Color(0.88, 0.72, 0.18)
-	stripe_y.roughness = 0.74
-	var stripe_w := StandardMaterial3D.new()
-	stripe_w.albedo_color = Color(0.88, 0.88, 0.86)
-	stripe_w.roughness = 0.76
+	# World-space macro-variation wet asphalt shader (zero UV stretching, subtle realistic dampness!)
+	_road_mat = ShaderMaterial.new()
+	_road_mat.shader = load("res://assets/shaders/road_pbr_wet.gdshader")
+	_road_mat.set_shader_parameter("albedo_tex", load("res://assets/textures/pbr/asphalt_color.jpg"))
+	_road_mat.set_shader_parameter("normal_tex", load("res://assets/textures/pbr/asphalt_normalgl.jpg"))
+	_road_mat.set_shader_parameter("rough_tex", load("res://assets/textures/pbr/asphalt_roughness.jpg"))
+	_road_mat.set_shader_parameter("puddle_amount", 0.16 if GameState.quality >= 1 else 0.0)
 
+	var stripe_y := StandardMaterial3D.new(); stripe_y.albedo_color = Color(0.86, 0.68, 0.16); stripe_y.roughness = 0.72
+	var stripe_w := StandardMaterial3D.new(); stripe_w.albedo_color = Color(0.84, 0.84, 0.82); stripe_w.roughness = 0.78
+
+	# E-W avenues
 	for rz in ROAD_ZS:
-		_add_flat(Vector3(310, 0.04, ROAD_W), Vector3(0, 0.015, rz), asphalt_ew)
-		var x := -140.0
-		while x < 140.0:
+		_add_flat(Vector3(388, 0.04, ROAD_W), Vector3(0, 0.015, rz), _road_mat)
+		var x := -176.0
+		while x < 176.0:
 			var near_ix := false
 			for rx in ROAD_XS:
-				if absf(x - rx) < 9.5:
-					near_ix = true
+				if absf(x - rx) < 10.5: near_ix = true
 			if not near_ix:
-				_add_flat(Vector3(4.0, 0.015, 0.20), Vector3(x, 0.038, rz), stripe_y)
-			x += 9.0
+				_add_flat(Vector3(3.8, 0.014, 0.18), Vector3(x, 0.038, rz - 0.18), stripe_y)
+				_add_flat(Vector3(3.8, 0.014, 0.18), Vector3(x, 0.038, rz + 0.18), stripe_y)
+			x += 8.8
 
+	# N-S avenues
 	for rx in ROAD_XS:
-		_add_flat(Vector3(ROAD_W, 0.04, 218), Vector3(rx, 0.019, 18.5), asphalt_ns)
+		_add_flat(Vector3(ROAD_W, 0.04, 286), Vector3(rx, 0.019, 44.0), _road_mat)
 		var z := -84.0
-		while z < 126.0:
+		while z < 168.0:
 			var near_iz := false
 			for rz in ROAD_ZS:
-				if absf(z - rz) < 9.5:
-					near_iz = true
+				if absf(z - rz) < 10.5: near_iz = true
 			if not near_iz:
-				_add_flat(Vector3(0.20, 0.015, 4.0), Vector3(rx, 0.041, z), stripe_y)
-			z += 9.0
+				_add_flat(Vector3(0.18, 0.014, 3.8), Vector3(rx - 0.18, 0.041, z), stripe_y)
+				_add_flat(Vector3(0.18, 0.014, 3.8), Vector3(rx + 0.18, 0.041, z), stripe_y)
+			z += 8.8
 
-	for ix in [-32.0, 32.0]:
-		for iz in [-24.0, 36.0]:
+	# Crosswalks at major central & metro intersections
+	for ix in [-96.0, -32.0, 32.0, 96.0]:
+		for iz in [-24.0, 36.0, 96.0]:
 			for k in range(-2, 3):
-				var off := float(k) * 2.0
-				_add_flat(Vector3(0.85, 0.012, 2.8), Vector3(ix + off, 0.044, iz + 8.1), stripe_w)
-				_add_flat(Vector3(0.85, 0.012, 2.8), Vector3(ix + off, 0.044, iz - 8.1), stripe_w)
-				_add_flat(Vector3(2.8, 0.012, 0.85), Vector3(ix + 8.1, 0.044, iz + off), stripe_w)
-				_add_flat(Vector3(2.8, 0.012, 0.85), Vector3(ix - 8.1, 0.044, iz + off), stripe_w)
+				var off := float(k) * 2.1
+				_add_flat(Vector3(0.85, 0.012, 2.8), Vector3(ix + off, 0.044, iz + 8.4), stripe_w)
+				_add_flat(Vector3(0.85, 0.012, 2.8), Vector3(ix + off, 0.044, iz - 8.4), stripe_w)
+				_add_flat(Vector3(2.8, 0.012, 0.85), Vector3(ix + 8.4, 0.044, iz + off), stripe_w)
+				_add_flat(Vector3(2.8, 0.012, 0.85), Vector3(ix - 8.4, 0.044, iz + off), stripe_w)
 
-	var sw_mat := _pbr_mat("sidewalk_slab", Vector3(14, 14, 1), 0.90, Color(0.84, 0.83, 0.81), 0.08)
-	for bx in [-64.0, 0.0, 64.0]:
-		for bz in [-54.0, 6.0, 66.0]:
-			_static_box(Vector3(49.5, 0.16, 45.5), Vector3(bx, 0.025, bz), sw_mat)
+	# Raised sidewalk slabs + darker beveled concrete curbs across all 20 city blocks!
+	var sw_mat := _pbr_mat("sidewalk_slab", Vector3(8, 8, 1), 0.90, Color(0.76, 0.75, 0.72), 0.10)
+	var curb_mat := _pbr_mat("concrete", Vector3(6, 1, 1), 0.88, Color(0.58, 0.58, 0.56), 0.18)
+	var park_lawn_mat := _pbr_mat("grass", Vector3(12, 12, 1), 0.94, Color(0.50, 0.66, 0.42), 0.28)
+	var bw := 49.4
+	var bd := 45.4
+	for bx: float in [-128.0, -64.0, 0.0, 64.0, 128.0]:
+		for bz: float in [-54.0, 6.0, 66.0, 126.0]:
+			var is_park: bool = (bx == -128.0 and (bz == -54.0 or bz == 6.0)) or (bx == 0.0 and bz == 126.0)
+			_static_box(Vector3(bw, 0.20, bd), Vector3(bx, 0.04, bz), park_lawn_mat if is_park else sw_mat)
+			# Crisp raised curb trim framing each block
+			for sz_sign: float in [-1.0, 1.0]:
+				_add_flat(Vector3(bw + 0.35, 0.22, 0.42), Vector3(bx, 0.05, bz + sz_sign * (bd * 0.5)), curb_mat)
+			for sx_sign: float in [-1.0, 1.0]:
+				_add_flat(Vector3(0.42, 0.22, bd + 0.35), Vector3(bx + sx_sign * (bw * 0.5), 0.05, bz), curb_mat)
 
-	_static_box(Vector3(300, 0.24, 6.5), Vector3(0, 0.06, -93.0), sw_mat)
+	# Oceanfront Promenade Boardwalk
+	_static_box(Vector3(390, 0.28, 7.0), Vector3(0, 0.06, -94.0), sw_mat)
 
-	var conc := _pbr_mat("sidewalk_slab", Vector3(16, 4, 1), 0.88, Color(0.76, 0.76, 0.74), 0.06)
-	_add_flat(Vector3(44, 0.05, 11.5), Vector3(-14.0, 0.095, 48.0), conc)
-
-	var pier_mat := _pbr_mat("wood_pier", Vector3(2.5, 11, 1), 0.88, Color(0.78, 0.72, 0.66), 0.38)
-	var rail_mat := _pbr_mat("wood_pier", Vector3(1.0, 10, 1), 0.90, Color(0.60, 0.54, 0.48), 0.35)
+	# Twin Wooden Piers extending over the bay
+	var pier_mat := _pbr_mat("wood_pier", Vector3(2.5, 11, 1), 0.88, Color(0.76, 0.68, 0.60), 0.36)
+	var rail_mat := _pbr_mat("wood_pier", Vector3(1.0, 10, 1), 0.90, Color(0.56, 0.48, 0.42), 0.32)
 	for px in [-32.0, 32.0]:
-		_static_box(Vector3(8.4, 0.28, 44.0), Vector3(px, 0.24, -115.5), pier_mat)
-		for sx in [-3.95, 3.95]:
-			_static_box(Vector3(0.20, 0.12, 43.0), Vector3(px + sx, 1.15, -115.5), rail_mat)
-			_static_box(Vector3(0.14, 0.08, 43.0), Vector3(px + sx, 0.72, -115.5), rail_mat)
-		for pz in [-98.0, -106.0, -114.0, -122.0, -130.0, -137.0]:
-			for sx in [-3.95, 3.95]:
+		_static_box(Vector3(8.4, 0.28, 46.0), Vector3(px, 0.24, -118.0), pier_mat)
+		for sx: float in [-3.95, 3.95]:
+			_static_box(Vector3(0.20, 0.12, 45.0), Vector3(px + sx, 1.15, -118.0), rail_mat)
+			_static_box(Vector3(0.14, 0.08, 45.0), Vector3(px + sx, 0.72, -118.0), rail_mat)
+		for pz in [-100.0, -109.0, -118.0, -127.0, -136.0, -140.0]:
+			for sx: float in [-3.95, 3.95]:
 				_static_box(Vector3(0.24, 1.0, 0.24), Vector3(px + sx, 0.80, pz), rail_mat)
 				_static_box(Vector3(0.55, 3.4, 0.55), Vector3(px + sx, -1.25, pz), rail_mat)
 
@@ -310,112 +393,197 @@ func _build_ground_roads_and_beach() -> void:
 func _build_realistic_bay_water() -> void:
 	var wm := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(1200, 900)
+	pm.size = Vector2(1400, 1000)
 	pm.subdivide_width = 56
 	pm.subdivide_depth = 32
 	_water_mat = ShaderMaterial.new()
 	_water_mat.shader = load("res://assets/shaders/realistic_water.gdshader")
+	_water_mat.set_shader_parameter("shore_z", -104.0)
 	pm.material = _water_mat
 	wm.mesh = pm
-	wm.position = Vector3(0, -0.46, -250)
+	wm.position = Vector3(0, -0.46, -320)
 	add_child(wm)
 
-	# Real HD Luxury Motor Yachts gently bobbing in the bay!
-	for ys in [[-60.0, -138.0, 72.0], [64.0, -144.0, -108.0]]:
+	for ys in [[-68.0, -142.0, 72.0], [72.0, -148.0, -108.0], [-145.0, -162.0, 18.0]]:
 		var y := _spawn_hd("luxury-motor-yacht", Vector3(ys[0], -0.62, ys[1]), ys[2])
 		_yachts.append(y)
 
 
-func _build_downtown_and_villas() -> void:
-	# Downtown Coastal Skyline (ALL real HD CC0 architecture!)
+func _build_districts_and_buildings() -> void:
 	var buildings := [
-		# Oceanfront Skyline (Z = -54)
-		["modern-office-skyscraper", Vector3(-14.0, 0.10, -54.0), 0.0],
-		["art-deco-skyscraper", Vector3(14.0, 0.10, -54.0), 180.0],
-		["apartment-tower-block", Vector3(54.0, 0.10, -54.0), 180.0],
-		["hotel-building", Vector3(76.0, 0.10, -54.0), 180.0],
-		["hotel-building", Vector3(-52.0, 0.10, -54.0), 180.0],
-		["art-deco-apartment-building", Vector3(-76.0, 0.10, -54.0), 0.0],
+		# --- OCEANFRONT ROW (Z = -54) ---
+		["glass-office-building",     Vector3(-12.0, 0.14, -56.0), 0.0],
+		["art-deco-skyscraper",       Vector3(14.0,  0.14, -56.0), 180.0],
+		["apartment-tower-block",     Vector3(54.0,  0.14, -56.0), 180.0],
+		["hotel-building",            Vector3(76.0,  0.14, -56.0), 180.0],
+		["hotel-building",            Vector3(-54.0, 0.14, -56.0), 180.0],
+		["art-deco-apartment-building", Vector3(-78.0, 0.14, -56.0), 0.0],
+		["modern-gas-station",        Vector3(124.0, 0.14, -54.0), 180.0],
+		["corner-cafe-building",      Vector3(142.0, 0.14, -44.0), -90.0],
 
-		# Midtown Boulevard (Z = 6) — windowed facades face main boulevard & Palm Drive!
-		["art-deco-apartment-building", Vector3(-14.0, 0.10, -2.0), 0.0],
-		["modern-office-skyscraper", Vector3(14.0, 0.10, 12.0), 90.0],
-		["stucco-apartment-building", Vector3(76.0, 0.10, -4.0), -90.0],
-		["small-retail-shop-building", Vector3(76.0, 0.10, 18.0), -90.0],
-		["apartment-tower-block", Vector3(-54.0, 0.10, 4.0), 0.0],
-		["stucco-apartment-building", Vector3(-76.0, 0.10, 14.0), 90.0],
+		# --- MIDTOWN ROW (Z = 6) ---
+		["art-deco-apartment-building", Vector3(-14.0, 0.14, 0.0), 0.0],
+		["mid-rise-office-building",  Vector3(14.0,  0.14, 8.0), 90.0],
+		["apartment-tower-block",     Vector3(-56.0, 0.14, 4.0), 0.0],
+		["corner-cafe-building",      Vector3(-76.0, 0.14, 18.0), 90.0],
+		["auto-repair-garage",        Vector3(52.0,  0.14, 4.0), 0.0],
+		["small-retail-shop-building", Vector3(76.0, 0.14, 14.0), -90.0],
+		["modern-police-station",     Vector3(128.0, 0.14, 2.0), 0.0],
 
-		# Palm Drive Modern Villas (Z = 66, facing North toward Palm Drive!)
-		["modern-house-exterior", Vector3(-12.0, 0.10, 68.0), 180.0],
-		["modern-house-exterior", Vector3(14.0, 0.10, 68.0), 180.0],
-		["modern-house-exterior", Vector3(-54.0, 0.10, 68.0), 180.0],
-		["three-car-garage", Vector3(-78.0, 0.10, 64.0), 180.0],
-		["stucco-apartment-building", Vector3(54.0, 0.10, 64.0), 180.0],
-		["small-retail-shop-building", Vector3(76.0, 0.10, 64.0), 180.0],
+		# --- PALM DRIVE HERO & CONSTRUCTION ROW (Z = 66) ---
+		["building-under-construction", Vector3(-130.0, 0.14, 62.0), 0.0],
+		["modern-house-exterior",     Vector3(-56.0, 0.14, 72.0), 180.0],
+		["three-car-garage",          Vector3(-78.0, 0.14, 68.0), 180.0],
+		["modern-house-exterior",     Vector3(-12.0, 0.14, 72.0), 180.0],
+		["modern-house-exterior",     Vector3(14.0,  0.14, 72.0), 180.0],
+		["stucco-apartment-building", Vector3(54.0,  0.14, 68.0), 180.0],
+		["corner-cafe-building",      Vector3(76.0,  0.14, 64.0), 180.0],
+		["mid-rise-office-building",  Vector3(128.0, 0.14, 68.0), 180.0],
+
+		# --- SOUTH HIGHWAY & INDUSTRIAL ROW (Z = 126) ---
+		["auto-repair-garage",        Vector3(-130.0, 0.14, 126.0), 90.0],
+		["modern-house-exterior",     Vector3(-64.0,  0.14, 128.0), 180.0],
+		["modern-house-exterior",     Vector3(64.0,   0.14, 128.0), 180.0],
+		["stucco-apartment-building", Vector3(128.0,  0.14, 126.0), 180.0],
 	]
 	for b in buildings:
-		_spawn_hd(b[0], b[1], b[2], true, true, 0.90)
+		_spawn_hd(b[0], b[1], b[2], true, true, 0.88)
 
-	# Coastal Beachfront Stilt Houses & Lifeguard Tower on golden sand!
-	_spawn_hd("beach-house-on-stilts", Vector3(-72.0, -0.35, -101.0), 0.0, true, true, 0.85)
-	_spawn_hd("beach-house-on-stilts", Vector3(74.0, -0.35, -101.0), 0.0, true, true, 0.85)
-	_spawn_hd("lifeguard-tower", Vector3(0.0, -0.45, -105.0), 180.0, true, false, 0.72)
+	# Beachfront stilt houses & lifeguard tower on sand
+	_spawn_hd("beach-house-on-stilts", Vector3(-124.0, -0.35, -104.0), 0.0, true, true, 0.85)
+	_spawn_hd("beach-house-on-stilts", Vector3(-76.0,  -0.35, -104.0), 0.0, true, true, 0.85)
+	_spawn_hd("beach-house-on-stilts", Vector3(76.0,   -0.35, -104.0), 0.0, true, true, 0.85)
+	_spawn_hd("beach-house-on-stilts", Vector3(124.0,  -0.35, -104.0), 0.0, true, true, 0.85)
+	_spawn_hd("lifeguard-tower",       Vector3(0.0,    -0.45, -107.0), 180.0, true, false, 0.72)
 
+	# Central Park stone fountain centerpiece!
+	_spawn_hd("stone-garden-fountain", Vector3(-128.0, 0.14, 6.0), 0.0, true, false, 0.85)
+	_spawn_hd("stone-garden-fountain", Vector3(-128.0, 0.14, -54.0), 0.0, true, false, 0.85)
 
-func _build_repair_bay_and_props() -> void:
-	# Real HD Auto Repair Shop building off East Ave (drive onto front apron at X=49, Z=16 to heal to 100%!)
-	_spawn_hd("auto-repair-garage", Vector3(50.0, 0.10, 2.0), 0.0, true, true, 0.90)
+	# Auto Repair pad visual
 	var sign_m := StandardMaterial3D.new()
 	sign_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	sign_m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	sign_m.albedo_color = Color(0.18, 0.92, 0.62, 0.34)
 	var pad := MeshInstance3D.new()
 	var pm := CylinderMesh.new()
-	pm.top_radius = 4.0
-	pm.bottom_radius = 4.0
-	pm.height = 0.06
-	pm.material = sign_m
+	pm.top_radius = 4.2; pm.bottom_radius = 4.2; pm.height = 0.06; pm.material = sign_m
 	pad.mesh = pm
-	pad.position = _repair_pos
+	pad.position = GameState.repair_pos
 	add_child(pad)
 
-	# Real HD Coconut Palm rows lining the oceanfront promenade (spaced cleanly away from piers!)
-	for px in [-86.0, -56.0, -44.0, -14.0, 14.0, 44.0, 56.0, 86.0]:
-		_spawn_hd("coconut-palm-tree", Vector3(px, 0.10, -94.0), randf_range(0, 360))
-	# Blvd accent palms near Palm Drive villas
-	for pv in [Vector3(-24.0, 0.10, 56.0), Vector3(2.0, 0.10, 56.0), Vector3(22.0, 0.10, 56.0), Vector3(-42.0, 0.10, 56.0)]:
-		_spawn_hd("coconut-palm-tree", pv, randf_range(0, 360))
 
-	# Street furniture: Bus stops, benches, fire hydrants, stop signs!
-	_spawn_hd("bus-stop-shelter", Vector3(-22.0, 0.10, -32.0), 0.0, true, false, 0.8)
-	_spawn_hd("bus-stop-shelter", Vector3(22.0, 0.10, 27.5), 180.0, true, false, 0.8)
-	for bp in [Vector3(-18.0, 0.16, -91.5), Vector3(18.0, 0.16, -91.5), Vector3(50.0, 0.16, -91.5), Vector3(-50.0, 0.16, -91.5)]:
-		_spawn_hd("wooden-park-bench", bp, 180.0)
-	for hp in [Vector3(-24.5, 0.10, 27.5), Vector3(24.5, 0.10, -16.0), Vector3(24.5, 0.10, 44.0), Vector3(-24.5, 0.10, -76.0)]:
-		_spawn_hd("red-fire-hydrant", hp, 0.0)
-	for sp in [Vector3(-40.0, 0.10, 44.5), Vector3(40.0, 0.10, -16.0)]:
-		_spawn_hd("red-octagonal-stop-sign", sp, 0.0)
+func _build_grass_and_landscaping() -> void:
+	# REAL wind-animated 3D grass blades batched via MultiMeshInstance3D!
+	grass_field = GrassField.new()
+	add_child(grass_field)
+	GameState.grass_field = grass_field
 
-	# Smashable physics cones/barrels for shooting/driving impact fun
+	var density := 0.55 if GameState.quality == 0 else (1.0 if GameState.quality == 1 else 1.45)
+	var zones := [
+		# Central Park lush lawn (excludes fountain center!)
+		{"rect": Rect2(-150.0, -14.0, 44.0, 40.0), "y": 0.13, "count": 1900, "exclude_center": Vector2(-128.0, 6.0), "exclude_rad": 3.5},
+		# Coastal West Park
+		{"rect": Rect2(-150.0, -74.0, 44.0, 40.0), "y": 0.13, "count": 1400, "exclude_center": Vector2(-128.0, -54.0), "exclude_rad": 3.5},
+		# South Metro Hub Park
+		{"rect": Rect2(-22.0, 106.0, 44.0, 40.0), "y": 0.13, "count": 1200},
+		# Hero Palm Drive Villa front lawns!
+		{"rect": Rect2(-22.0, 56.0, 44.0, 9.0), "y": 0.13, "count": 480},
+		{"rect": Rect2(-84.0, 56.0, 40.0, 9.0), "y": 0.13, "count": 320},
+		# Promenade grass strips flanking palms
+		{"rect": Rect2(-148.0, -96.5, 42.0, 3.0), "y": 0.19, "count": 200},
+		{"rect": Rect2(44.0, -96.5, 48.0, 3.0), "y": 0.19, "count": 220},
+	]
+	grass_field.populate_zones(zones, density)
+
+	# Coconut Palm rows with SOLID trunk cylinders!
+	var palms := [
+		-140.0, -110.0, -86.0, -58.0, -44.0, -14.0, 14.0, 44.0, 58.0, 86.0, 114.0, 142.0,
+	]
+	for px in palms:
+		_spawn_hd("coconut-palm-tree", Vector3(px, 0.14, -95.2), randf_range(0, 360), true, false, 0.25, true)
+	for pv in [
+		Vector3(-22.0, 0.14, 57.5), Vector3(0.0, 0.14, 57.5), Vector3(22.0, 0.14, 57.5),
+		Vector3(-42.0, 0.14, 57.5), Vector3(-114.0, 0.14, -6.0), Vector3(-142.0, 0.14, 18.0),
+		Vector3(-142.0, 0.14, -40.0), Vector3(-114.0, 0.14, -66.0), Vector3(12.0, 0.14, 114.0),
+	]:
+		_spawn_hd("coconut-palm-tree", pv, randf_range(0, 360), true, false, 0.25, true)
+
+	# Hedges & 3D bushes lining parks & Palm Drive Showcase Plaza!
+	for hx in [-18.0, -10.0, 6.0, 14.0]:
+		_spawn_hd("boxwood-hedge-section", Vector3(hx, 0.14, 56.5), 0.0, true, false, 0.88, false, 110.0)
+	for bp in [
+		Vector3(-118.0, 0.14, 12.0), Vector3(-138.0, 0.14, 0.0), Vector3(-124.0, 0.14, -4.0),
+		Vector3(-136.0, 0.14, -48.0), Vector3(-118.0, 0.14, -60.0), Vector3(-16.0, 0.14, 43.8),
+		Vector3(16.0, 0.14, 43.8), Vector3(18.0, 0.14, 112.0), Vector3(-18.0, 0.14, 118.0),
+	]:
+		_spawn_hd("round-green-bush", bp, randf_range(0, 360), true, false, 0.72, false, 95.0)
+		_spawn_hd("fern-bush", bp + Vector3(1.4, 0.0, 0.9), randf_range(0, 360), false, false, 0.5, false, 70.0)
+
+
+func _build_street_dressing_and_props() -> void:
+	# Hero Plaza & Cafe patio dressing (kills the sterile empty gray concrete look!)
+	for up in [
+		Vector3(-22.5, 0.14, 48.0), Vector3(21.5, 0.14, 48.0),
+		Vector3(-70.0, 0.14, 16.0), Vector3(70.0, 0.14, 62.0),
+		Vector3(138.0, 0.14, -40.0), Vector3(-18.0, 0.14, -93.0), Vector3(18.0, 0.14, -93.0),
+	]:
+		_spawn_hd("patio-umbrella", up, randf_range(0, 360), true, false, 0.45, true, 120.0)
+
+	# Street Food Kiosks, Vending Machines, Recycling Bins, Trash Cans, Billboards!
+	_spawn_hd("street-food-kiosk", Vector3(-20.0, 0.14, -12.0), 0.0, true, false, 0.85, false, 140.0)
+	_spawn_hd("street-food-kiosk", Vector3(20.0, 0.14, 45.5), 180.0, true, false, 0.85, false, 140.0)
+	for vm in [Vector3(-19.5, 0.14, 24.0), Vector3(19.5, 0.14, -46.0), Vector3(114.0, 0.14, -46.0)]:
+		_spawn_hd("outdoor-vending-machine", vm, 0.0, true, false, 0.85, false, 95.0)
+	for rb in [Vector3(-23.5, 0.14, 44.5), Vector3(23.5, 0.14, -14.5), Vector3(-108.0, 0.14, 20.0), Vector3(106.0, 0.14, 46.0)]:
+		_spawn_hd("public-recycling-bin-station", rb, 0.0, true, false, 0.82, false, 90.0)
+	for tb in [Vector3(-11.0, 0.14, -91.5), Vector3(11.0, 0.14, -91.5), Vector3(-39.5, 0.14, 27.0)]:
+		_spawn_breakable("wheeled-trash-bin", tb, 0.0, 14.0)
+	for bb in [
+		[Vector3(24.0, 0.14, -44.5), -150.0],
+		[Vector3(-24.0, 0.14, 26.5), 35.0],
+		[Vector3(98.0, 0.14, 52.0), 180.0],
+	]:
+		_spawn_hd("blank-roadside-billboard", bb[0], bb[1], true, false, 0.35, true)
+
+	# Construction Site props on West Palm block (-128, 66) — scaffolding, barriers, excavator, forklift!
+	_spawn_hd("steel-scaffolding-section", Vector3(-121.0, 0.14, 62.0), 0.0, true, false, 0.85)
+	_spawn_hd("steel-scaffolding-section", Vector3(-121.0, 0.14, 66.0), 0.0, true, false, 0.85)
+	_spawn_hd("yellow-excavator", Vector3(-142.0, 0.14, 72.0), 40.0, true, false, 0.82)
+	_spawn_hd("forklift", Vector3(-114.0, 0.14, 76.0), -65.0, true, false, 0.82)
+	for bx in [-144.0, -138.0, -132.0, -126.0, -120.0, -114.0]:
+		_spawn_hd("concrete-jersey-barrier", Vector3(bx, 0.14, 46.5), 0.0, true, false, 0.90)
+	_spawn_hd("plastic-water-filled-barrier", Vector3(-106.0, 0.14, 56.0), 90.0, true, false, 0.90)
+	_spawn_hd("road-barricade", Vector3(-106.0, 0.14, 64.0), 90.0, true, false, 0.90)
+
+	# Bus stops, benches, planters — ALL WITH SOLID COLLISION!
+	_spawn_hd("bus-stop-shelter", Vector3(-23.0, 0.14, -32.0), 0.0, true, false, 0.82)
+	_spawn_hd("bus-stop-shelter", Vector3(23.0, 0.14, 27.5), 180.0, true, false, 0.82)
+	_spawn_hd("bus-stop-shelter", Vector3(87.0, 0.14, 27.5), 180.0, true, false, 0.82)
+	for bp in [
+		Vector3(-18.0, 0.16, -92.0), Vector3(18.0, 0.16, -92.0), Vector3(50.0, 0.16, -92.0), Vector3(-50.0, 0.16, -92.0),
+		Vector3(-121.0, 0.16, 4.0), Vector3(-135.0, 0.16, 8.0),
+	]:
+		_spawn_hd("wooden-park-bench", bp, 180.0, true, false, 0.88, false, 95.0)
+	for cp in [Vector3(-18.5, 0.14, 52.0), Vector3(18.5, 0.14, 52.0), Vector3(-4.0, 0.14, 52.0)]:
+		_spawn_hd("concrete-cube-planter", cp, 0.0, true, false, 0.90, false, 90.0)
+
+	# Breakable fire hydrants, stop signs & traffic cones (no more pass-through!)
+	for hp in [Vector3(-24.5, 0.14, 27.5), Vector3(24.5, 0.14, -16.0), Vector3(24.5, 0.14, 44.0), Vector3(-24.5, 0.14, -76.0), Vector3(104.5, 0.14, 27.5)]:
+		_spawn_breakable("red-fire-hydrant", hp, 0.0, 22.0)
+	for sp in [Vector3(-40.5, 0.14, 44.5), Vector3(40.5, 0.14, -16.0), Vector3(104.5, 0.14, 44.5)]:
+		_spawn_breakable("red-octagonal-stop-sign", sp, 0.0, 14.0)
 	var cone_ps := load("res://assets/models/cars/cone.glb") as PackedScene
 	for cp in [
-		Vector3(-22, 0.45, 42.5), Vector3(-20.2, 0.45, 42.5),
-		Vector3(24, 0.45, -18.5), Vector3(-2, 0.45, -77.5), Vector3(2, 0.45, -77.5),
+		Vector3(-22, 0.45, 43.0), Vector3(-20.2, 0.45, 43.0), Vector3(-116, 0.45, 44.5),
+		Vector3(-118, 0.45, 44.5), Vector3(24, 0.45, -18.5), Vector3(-2, 0.45, -77.5), Vector3(2, 0.45, -77.5),
 	]:
 		var rb := RigidBody3D.new()
-		rb.mass = 3.0
-		rb.collision_layer = 8
-		rb.collision_mask = 1 | 2 | 4 | 8
+		rb.mass = 3.0; rb.collision_layer = 8; rb.collision_mask = 1 | 2 | 4 | 8
 		var col := CollisionShape3D.new()
-		var bs := BoxShape3D.new()
-		bs.size = Vector3(0.55, 0.85, 0.55)
-		col.shape = bs
-		rb.add_child(col)
+		var bs := BoxShape3D.new(); bs.size = Vector3(0.55, 0.85, 0.55); col.shape = bs; rb.add_child(col)
 		if cone_ps:
-			var m := cone_ps.instantiate() as Node3D
-			m.scale = Vector3.ONE * 1.4
-			m.position = Vector3(0, -0.4, 0)
-			rb.add_child(m)
+			var m := cone_ps.instantiate() as Node3D; m.scale = Vector3.ONE * 1.4; m.position = Vector3(0, -0.4, 0); rb.add_child(m)
 		add_child(rb)
 		rb.global_position = cp
 
@@ -426,179 +594,192 @@ func _build_streetlamps_and_signals() -> void:
 	lamp_bulb_mat.albedo_color = Color(1.0, 0.90, 0.68)
 
 	var placed_lights := 0
-	for rx in [-39.5, -24.5, 24.5, 39.5]:
-		for lz in [-76.0, -32.0, 28.0, 46.0]:
-			_spawn_hd("modern-led-street-light", Vector3(rx, 0.10, lz), -90.0 if rx < 0 else 90.0)
-			if placed_lights < 8 and (lz == -32.0 or lz == 28.0 or lz == 46.0) and absf(rx) == 24.5:
+	for rx in [-104.0, -39.5, -24.5, 24.5, 39.5, 104.0]:
+		for lz in [-76.0, -33.0, 27.5, 46.5, 104.0]:
+			_spawn_hd("modern-led-street-light", Vector3(rx, 0.14, lz), -90.0 if rx < 0 else 90.0, true, false, 0.25, true, 165.0)
+			if placed_lights < 10 and lz in [-33.0, 27.5, 46.5] and absf(rx) in [24.5, 104.0]:
 				var omni := OmniLight3D.new()
 				omni.position = Vector3(rx + (1.6 if rx < 0 else -1.6), 6.6, lz)
 				omni.light_color = Color(1.0, 0.84, 0.56)
-				omni.light_energy = 7.2
-				omni.omni_range = 32.0
+				omni.light_energy = 7.4
+				omni.omni_range = 34.0
 				omni.shadow_enabled = false
 				omni.visible = GameState.is_night
 				add_child(omni)
 				GameState.street_lights.append(omni)
 				placed_lights += 1
 			var bm := MeshInstance3D.new()
-			var sm := BoxMesh.new()
-			sm.size = Vector3(0.45, 0.10, 0.22)
-			sm.material = lamp_bulb_mat
+			var sm := BoxMesh.new(); sm.size = Vector3(0.45, 0.10, 0.22); sm.material = lamp_bulb_mat
 			bm.mesh = sm
 			bm.position = Vector3(rx + (1.6 if rx < 0 else -1.6), 7.22, lz)
 			bm.visible = GameState.is_night
 			add_child(bm)
 			GameState.street_bulbs.append(bm)
 
-	# Double-arm lamps along the oceanfront promenade!
 	for px in [-68.0, -32.0, 0.0, 32.0, 68.0]:
-		_spawn_hd("double-arm-street-lamp", Vector3(px, 0.10, -90.5), 0.0)
+		_spawn_hd("double-arm-street-lamp", Vector3(px, 0.14, -91.0), 0.0, true, false, 0.25, true, 175.0)
 
-	# REAL HD Traffic Signal Heads mounted on steel mast poles at 4 central intersections!
 	var pole_mat := StandardMaterial3D.new()
-	pole_mat.albedo_color = Color(0.18, 0.20, 0.22)
-	pole_mat.metallic = 0.72
-	pole_mat.roughness = 0.36
-	for ix in [-32.0, 32.0]:
-		for iz in [-24.0, 36.0]:
-			var base := Vector3(ix + 7.6, 0.10, iz + 7.6)
-			_static_box(Vector3(0.24, 5.8, 0.24), base + Vector3(0, 2.9, 0), pole_mat)
+	pole_mat.albedo_color = Color(0.18, 0.20, 0.22); pole_mat.metallic = 0.72; pole_mat.roughness = 0.36
+	for ix in [-96.0, -32.0, 32.0, 96.0]:
+		for iz in [-24.0, 36.0, 96.0]:
+			var base := Vector3(ix + 7.9, 0.14, iz + 7.9)
+			_static_box(Vector3(0.26, 5.8, 0.26), base + Vector3(0, 2.9, 0), pole_mat)
 			_spawn_hd("three-lamp-traffic-light", base + Vector3(0, 4.9, 0.26), 0.0)
 			_spawn_hd("three-lamp-traffic-light", base + Vector3(0.26, 4.9, 0), 90.0)
 			var bulbs := []
 			for i in range(6):
 				var b := MeshInstance3D.new()
-				var s := SphereMesh.new()
-				s.radius = 0.14
-				s.height = 0.24
+				var s := SphereMesh.new(); s.radius = 0.14; s.height = 0.24
 				var mm := StandardMaterial3D.new()
 				mm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 				mm.albedo_color = Color(1.0, 0.18, 0.14) if (i % 3 == 0) else (Color(1.0, 0.84, 0.18) if (i % 3 == 1) else Color(0.18, 0.98, 0.44))
-				s.material = mm
-				b.mesh = s
-				var row := i % 3
-				var is_ew := i >= 3
+				s.material = mm; b.mesh = s
+				var row := i % 3; var is_ew := i >= 3
 				b.position = base + Vector3(0.32 if is_ew else 0.0, 5.75 - row * 0.28, 0.0 if is_ew else 0.32)
-				add_child(b)
-				bulbs.append(b)
+				add_child(b); bulbs.append(b)
 			_signal_bulbs.append(bulbs)
 
 
+func _build_metro() -> void:
+	metro = MetroSystem.new()
+	add_child(metro)
+	GameState.metro_system = metro
+
+
+func _build_reflection_probes() -> void:
+	# Local ReflectionProbes so car paint & glass reflect nearby skyscrapers/lamps on Mobile Vulkan!
+	if RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		return
+	for rp_pos in [
+		[Vector3(0.0, 6.0, 36.0), Vector3(72, 26, 72)],
+		[Vector3(0.0, 10.0, -32.0), Vector3(90, 36, 80)],
+		[Vector3(-128.0, 6.0, 6.0), Vector3(60, 22, 60)],
+	]:
+		var probe := ReflectionProbe.new()
+		probe.position = rp_pos[0]
+		probe.size = rp_pos[1]
+		probe.intensity = 0.85
+		probe.update_mode = ReflectionProbe.UPDATE_ONCE
+		probe.box_projection = true
+		add_child(probe)
+
+
 func _spawn_vehicles_and_traffic() -> void:
-	# [id, name, slug, pos, yaw, police, paint_color, traffic, axis, dir]
 	var list := [
-		# HERO SUPERCAR & SPORT BIKES right on Palm Drive showcase apron!
-		["concept", "APEX CONCEPT", "car_concept", Vector3(-14.0, 0.20, 46.5), 180.0, false, Color(0.68, 0.06, 0.09), false, "x", 1.0],
-		["race", "GT3 RACE", "gt-race-car", Vector3(-2.5, 0.20, 46.5), 180.0, false, Color(0.95, 0.42, 0.12), false, "x", 1.0],
-		["sports", "SOLARIS GT", "red-sports-car", Vector3(-44.0, 0.20, 46.5), 180.0, false, Color(0.84, 0.14, 0.12), false, "x", 1.0],
-		["sports", "V8 MUSCLE", "modern-muscle-car", Vector3(-68.0, 0.20, 46.5), 180.0, false, Color(0.32, 0.34, 0.36), false, "x", 1.0],
+		# Hero Showcase Plaza on Palm Drive facing North toward Elevated Metro + Glass Skyscrapers!
+		["concept", "APEX CONCEPT", "car_concept", Vector3(-12.5, 0.22, 49.5), 180.0, false, Color(0.68, 0.06, 0.09), false, "x", 1.0],
+		["race",    "GT3 RACE",     "gt-race-car", Vector3(-1.5,  0.22, 49.5), 180.0, false, Color(0.95, 0.42, 0.12), false, "x", 1.0],
+		["bike",    "APEX R1",      "red-sport-bike-motorcycle", Vector3(-7.0, 0.22, 47.5), 160.0, false, Color(0.86, 0.14, 0.12), false, "x", 1.0],
+		["sports",  "SOLARIS GT",   "red-sports-car", Vector3(-44.0, 0.22, 49.5), 180.0, false, Color(0.84, 0.14, 0.12), false, "x", 1.0],
+		["sports",  "V8 MUSCLE",    "modern-muscle-car", Vector3(-68.0, 0.22, 49.5), 180.0, false, Color(0.32, 0.34, 0.36), false, "x", 1.0],
+		["bike",    "COAST R6",     "blue-sport-bike-motorcycle", Vector3(23.5, 0.22, -88.5), 90.0, false, Color(0.14, 0.44, 0.88), false, "x", 1.0],
+		["truck",   "CARGO TRUCK",  "white-box-truck", Vector3(-22.0, 0.22, 43.0), -90.0, false, Color(0.92, 0.92, 0.92), false, "x", 1.0],
+		["truck",   "DELIVERY VAN", "white-delivery-van", Vector3(44.0, 0.22, -30.0), 0.0, false, Color(0.90, 0.90, 0.88), false, "x", 1.0],
 
-		# REAL HD Sport Bikes!
-		["bike", "APEX R1", "red-sport-bike-motorcycle", Vector3(-7.8, 0.20, 44.5), 158.0, false, Color(0.86, 0.14, 0.12), false, "x", 1.0],
-		["bike", "COAST R6", "blue-sport-bike-motorcycle", Vector3(23.5, 0.20, -86.5), 90.0, false, Color(0.14, 0.44, 0.88), false, "x", 1.0],
+		# Police HQ Parked Cruisers (REAL vehicles at the police station — no random foot cops!)
+		["police",  "INTERCEPTOR",  "black-and-white-police-car", Vector3(118.0, 0.22, 16.0), 0.0, true, Color(0.10, 0.12, 0.16), false, "x", 1.0],
+		["police",  "UNMARKED",     "unmarked-police-sedan",      Vector3(128.0, 0.22, 16.0), 0.0, true, Color(0.10, 0.11, 0.13), false, "x", 1.0],
+		["police",  "SWAT SUV",     "police-suv",                 Vector3(138.0, 0.22, 16.0), 0.0, true, Color(0.08, 0.10, 0.14), false, "x", 1.0],
+		["bike",    "POLICE MOTO",  "police-motorcycle",          Vector3(112.0, 0.22, 16.0), 0.0, true, Color(0.92, 0.93, 0.95), false, "x", 1.0],
 
-		# Heavy Cargo Truck & Delivery Van
-		["truck", "CARGO TRUCK", "white-box-truck", Vector3(-22.5, 0.20, 40.5), -90.0, false, Color(0.92, 0.92, 0.92), false, "x", 1.0],
-		["truck", "DELIVERY VAN", "white-delivery-van", Vector3(44.0, 0.20, -28.0), 0.0, false, Color(0.90, 0.90, 0.88), false, "x", 1.0],
-
-		# Active Police Cruisers (black & white Interceptor + black SWAT SUV!)
-		["police", "INTERCEPTOR", "black-and-white-police-car", Vector3(24.0, 0.20, 33.0), -90.0, true, Color(0.10, 0.12, 0.16), false, "x", 1.0],
-		["police", "SWAT SUV", "police-suv", Vector3(-35.0, 0.20, -36.0), 180.0, true, Color(0.08, 0.10, 0.14), false, "x", 1.0],
-
-		# Autonomous AI Traffic Cars (follow lane, obey red lights, stealable!)
-		["sports", "CITY TAXI", "yellow-taxi-cab", Vector3(-68.0, 0.20, -21.0), 90.0, false, Color(0.95, 0.78, 0.14), true, "x", 1.0],
-		["suv", "METRO SUV", "black-suv", Vector3(58.0, 0.20, -27.0), -90.0, false, Color(0.14, 0.15, 0.18), true, "x", -1.0],
-		["sports", "EXECUTIVE", "black-sedan-car", Vector3(-56.0, 0.20, 33.0), 90.0, false, Color(0.12, 0.13, 0.15), true, "x", 1.0],
-		["suv", "AMBULANCE", "white-ambulance", Vector3(35.0, 0.20, -62.0), 0.0, false, Color(0.94, 0.94, 0.96), true, "z", 1.0],
-		["sports", "GRAND TOURER", "grand-tourer-coupe", Vector3(-29.0, 0.20, 62.0), 180.0, false, Color(0.45, 0.16, 0.18), true, "z", -1.0],
+		# Graph-based Smart Autonomous Traffic (turns at intersections with blinkers!)
+		["bus",     "SUNBAY BUS",   "city-transit-bus",        Vector3(-64.0, 0.24, 39.4), 90.0,  false, Color(0.14, 0.48, 0.82), true, "x", 1.0],
+		["sports",  "CITY TAXI",    "yellow-taxi-cab",         Vector3(-76.0, 0.22, -20.6), 90.0, false, Color(0.95, 0.78, 0.14), true, "x", 1.0],
+		["suv",     "METRO SUV",    "black-suv",               Vector3(62.0,  0.22, -27.4), -90.0, false, Color(0.14, 0.15, 0.18), true, "x", -1.0],
+		["sports",  "EXECUTIVE",    "black-sedan-car",         Vector3(-56.0, 0.22, 32.6), -90.0, false, Color(0.12, 0.13, 0.15), true, "x", -1.0],
+		["suv",     "PARAMEDIC",    "paramedic-response-suv",  Vector3(35.4,  0.22, -60.0), 0.0,  false, Color(0.94, 0.94, 0.96), true, "z", 1.0],
+		["suv",     "AMBULANCE",    "white-ambulance",         Vector3(-28.6, 0.22, 68.0), 180.0, false, Color(0.94, 0.94, 0.96), true, "z", -1.0],
+		["sports",  "GRAND TOURER", "grand-tourer-coupe",      Vector3(99.4,  0.22, 58.0), 180.0, false, Color(0.45, 0.16, 0.18), true, "z", -1.0],
 	]
-
 	for spec in list:
-		var v := DrivableVehicle.new()
-		v.vehicle_id = spec[0]
-		v.display_name = spec[1]
-		v.model_slug = spec[2]
-		v.model_path = "res://assets/models/hd/%s.glb" % spec[2]
-		v.is_police = spec[5]
-		v.paint_tint = spec[6]
-		v.is_traffic = spec[7]
-		v.traffic_axis = spec[8]
-		v.traffic_dir = spec[9]
-		add_child(v)
-		v.global_position = spec[3]
-		v.rotation_degrees = Vector3(0, spec[4], 0)
-		GameState.vehicles.append(v)
-		if v.is_police:
-			GameState.police_vehicles.append(v)
-		if v.is_traffic:
-			GameState.traffic_vehicles.append(v)
+		_create_vehicle(spec[0], spec[1], spec[2], spec[3], spec[4], spec[5], spec[6], spec[7], spec[8], spec[9])
 
 
-func _spawn_npcs_and_police() -> void:
-	var civ_models := [
-		"res://assets/models/chars/casual.glb",
-		"res://assets/models/chars/hoodie.glb",
-		"res://assets/models/chars/business.glb",
+func _create_vehicle(id: String, nm: String, slug: String, pos: Vector3, yaw_deg: float, pol: bool, tint: Color, traf: bool, ax: String, dr: float) -> DrivableVehicle:
+	var v := DrivableVehicle.new()
+	v.vehicle_id = id; v.display_name = nm; v.model_slug = slug
+	v.model_path = "res://assets/models/hd/%s.glb" % slug
+	v.is_police = pol; v.paint_tint = tint; v.is_traffic = traf
+	v.traffic_axis = ax; v.traffic_dir = dr
+	add_child(v)
+	v.global_position = pos
+	v.rotation_degrees = Vector3(0, yaw_deg, 0)
+	GameState.vehicles.append(v)
+	if pol: GameState.police_vehicles.append(v)
+	if traf: GameState.traffic_vehicles.append(v)
+	return v
+
+
+func dispatch_police_unit(swat: bool) -> void:
+	# Spawns a real cruiser on a distant avenue OUTSIDE camera view — drives in, brakes, opens doors, officers exit!
+	var info := TrafficGraph.find_police_spawn_road(GameState.get_active_pos())
+	var slug := "police-suv" if swat else ("unmarked-police-sedan" if randf() > 0.5 else "black-and-white-police-car")
+	var nm := "SWAT SUV" if swat else "INTERCEPTOR"
+	_create_vehicle("police", nm, slug, info["pos"], float(info["yaw"]), true, Color(0.08, 0.10, 0.14), false, str(info["axis"]), float(info["dir"]))
+	GameState.toast.emit("DISPATCH: %s INBOUND" % nm)
+
+
+func _spawn_workers_and_citizens() -> void:
+	# Diverse cohesive realistic Mixamo PBR role archetypes (NO random floating foot cops!)
+	var roster := [
+		# Construction crew with yellow hardhats at West Palm Construction Site
+		{"role": "construction", "pts": [Vector3(-124, 0.16, 48.0), Vector3(-110, 0.16, 48.0)]},
+		{"role": "construction", "pts": [Vector3(-138, 0.16, 52.0), Vector3(-122, 0.16, 54.0)]},
+		{"role": "construction", "pts": [Vector3(-118, 0.16, 70.0), Vector3(-132, 0.16, 70.0)]},
+
+		# Street Cleaners / Maintenance crew with brooms
+		{"role": "cleaner", "pts": [Vector3(-120, 0.16, 14.0), Vector3(-136, 0.16, 14.0)]},
+		{"role": "cleaner", "pts": [Vector3(-18, 0.16, 44.5), Vector3(16, 0.16, 44.5)]},
+		{"role": "cleaner", "pts": [Vector3(44, 0.16, 44.0), Vector3(76, 0.16, 44.0)]},
+
+		# Paramedics near ambulance / plaza
+		{"role": "paramedic", "pts": [Vector3(48, 0.16, 22.0), Vector3(64, 0.16, 22.0)]},
+		{"role": "paramedic", "pts": [Vector3(122, 0.16, 24.0), Vector3(134, 0.16, 24.0)]},
+
+		# Business Commuters with briefcases heading to/from Metro Stations!
+		{"role": "commuter", "pts": [Vector3(-16, 0.16, -15.5), Vector3(16, 0.16, -15.5)]},
+		{"role": "commuter", "pts": [Vector3(-16, 0.16, 86.0), Vector3(16, 0.16, 86.0)]},
+		{"role": "commuter", "pts": [Vector3(-82, 0.16, 26.0), Vector3(-82, 0.16, 46.0)]},
+		{"role": "commuter", "pts": [Vector3(18, 0.16, 42.5), Vector3(18, 0.16, -10.0)]},
+
+		# Beachgoers & Promenade strollers
+		{"role": "beach", "pts": [Vector3(-22, 0.16, -92.5), Vector3(22, 0.16, -92.5)]},
+		{"role": "beach", "pts": [Vector3(-60, 0.16, -92.5), Vector3(-38, 0.16, -92.5)]},
+		{"role": "beach", "pts": [Vector3(40, 0.16, -92.5), Vector3(72, 0.16, -92.5)]},
 	]
-	var spots := [
-		[Vector3(14, 0.12, 43.2), Vector3(-18, 0.12, 43.2)],
-		[Vector3(-42, 0.12, 42.8), Vector3(-68, 0.12, 42.8)],
-		[Vector3(-22, 0.12, -16.5), Vector3(22, 0.12, -16.5)],
-		[Vector3(39.5, 0.12, -10), Vector3(39.5, 0.12, 24)],
-		[Vector3(-38, 0.12, -76), Vector3(26, 0.12, -76)],
-		[Vector3(-16, 0.12, -91.5), Vector3(18, 0.12, -91.5)],
-		[Vector3(44, 0.12, 43), Vector3(78, 0.12, 43)],
-		[Vector3(-60, 0.12, 43), Vector3(-38, 0.12, 43)],
-	]
-	for i in range(spots.size()):
+	for item in roster:
 		var n := PedNPC.new()
 		n.is_police = false
-		n.model_path = civ_models[i % civ_models.size()]
-		n.model_scale = 1.0  # Real 1.80m adult human height!
-		n.patrol_points = [spots[i][0], spots[i][1]]
+		n.role = str(item["role"])
+		n.model_path = "res://assets/models/chars/soldier.glb"
+		n.faces_neg_z = true
+		var pts: Array[Vector3] = []
+		for p in item["pts"]:
+			pts.append(p)
+		n.patrol_points = pts
 		add_child(n)
-		n.global_position = spots[i][0]
+		n.global_position = pts[0]
 		GameState.npcs.append(n)
-
-	# Realistic tactical Soldier.glb police officers!
-	for sp in [Vector3(24.5, 0.12, 28.5), Vector3(-26, 0.12, -31), Vector3(22, 0.12, -74), Vector3(-42, 0.12, 29)]:
-		var cop := PedNPC.new()
-		cop.is_police = true
-		cop.model_path = "res://assets/models/chars/soldier.glb"
-		cop.model_scale = 1.0
-		cop.faces_neg_z = true
-		cop.patrol_points = [sp, sp + Vector3(10, 0, 0)]
-		add_child(cop)
-		cop.global_position = sp
-		GameState.npcs.append(cop)
 
 
 func _build_mission_beacon() -> void:
 	_mission_beacon = Node3D.new()
 	var beam := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 1.8
-	cyl.bottom_radius = 1.8
-	cyl.height = 26.0
+	var cyl := CylinderMesh.new(); cyl.top_radius = 1.8; cyl.bottom_radius = 1.8; cyl.height = 28.0
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.albedo_color = Color(0.98, 0.78, 0.22, 0.22)
-	cyl.material = mat
-	beam.mesh = cyl
-	beam.position = Vector3(0, 13.0, 0)
+	cyl.material = mat; beam.mesh = cyl; beam.position = Vector3(0, 14.0, 0)
 	_mission_beacon.add_child(beam)
 
 	var ring := MeshInstance3D.new()
-	var tm := TorusMesh.new()
-	tm.inner_radius = 2.0
-	tm.outer_radius = 2.35
+	var tm := TorusMesh.new(); tm.inner_radius = 2.0; tm.outer_radius = 2.35
 	var rm := StandardMaterial3D.new()
 	rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	rm.albedo_color = Color(0.98, 0.82, 0.24)
-	tm.material = rm
-	ring.mesh = tm
-	ring.position = Vector3(0, 0.26, 0)
+	tm.material = rm; ring.mesh = tm; ring.position = Vector3(0, 0.28, 0)
 	_mission_beacon.add_child(ring)
 	_mission_beacon.visible = false
 	add_child(_mission_beacon)
@@ -615,7 +796,7 @@ func _start_mission(idx: int) -> void:
 	GameState.mission_pos = pts[0]
 	_mission_beacon.global_position = GameState.mission_pos
 	_mission_beacon.visible = GameState.game_started
-	GameState.mission_changed.emit(m.title, "CHECKPOINT 1 / %d  •  +$%d" % [pts.size(), m.reward], true)
+	GameState.mission_changed.emit(m.title, "CP 1 / %d  •  +$%d" % [pts.size(), m.reward], true)
 
 
 func _setup_ocean_ambience() -> void:
@@ -624,42 +805,43 @@ func _setup_ocean_ambience() -> void:
 	if st:
 		st.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		st.loop_end = int(st.get_length() * st.mix_rate)
-		a.stream = st
-		a.volume_db = -16.0
-		a.autoplay = true
+		a.stream = st; a.volume_db = -16.0; a.autoplay = true
 	add_child(a)
 
 
 func _setup_player_and_hud() -> void:
 	foot_player = FootPlayer.new()
 	add_child(foot_player)
-	foot_player.global_position = Vector3(-11.5, 0.22, 41.2)
+	foot_player.global_position = Vector3(-9.8, 0.24, 44.2)
 	foot_player.set_yaw(0.0)
 	foot_player.set_active(false)
 	GameState.foot_player = foot_player
 
 	_menu_cam = Camera3D.new()
 	_menu_cam.fov = 56.0
-	_menu_cam.far = 380.0
+	_menu_cam.far = 480.0
 	add_child(_menu_cam)
-	_menu_cam.look_at_from_position(Vector3(-19.0, 3.6, 54.5), Vector3(-7.0, 3.8, 12.0), Vector3.UP)
+	_menu_cam.look_at_from_position(Vector3(-17.5, 4.2, 57.5), Vector3(-4.0, 7.2, -16.0), Vector3.UP)
 	_menu_cam.current = true
 
 	hud = SunbayHUD.new()
 	add_child(hud)
 	hud.bind_foot_player(foot_player)
+	metro.station_proximity_changed.connect(func(near: bool, st_name: String) -> void:
+		_near_station = near
+		_near_station_name = st_name
+		hud.set_metro_prompt(near, st_name)
+	)
 	hud.play_pressed.connect(func() -> void:
 		_menu_cam.current = false
 		foot_player.set_active(true)
-		if _mission_beacon:
-			_mission_beacon.visible = true
+		if _mission_beacon: _mission_beacon.visible = true
 	)
 
 
 func _process(delta: float) -> void:
 	_update_day_night_lighting()
 
-	# Gently bob bay yachts on waves
 	var t := Time.get_ticks_msec() * 0.001
 	for i in range(_yachts.size()):
 		if is_instance_valid(_yachts[i]):
@@ -676,11 +858,11 @@ func _process(delta: float) -> void:
 		bulbs[5].visible = (sig == 2)
 
 	if _menu_cam and _menu_cam.current:
-		_menu_t += delta * 0.18
-		var x := -16.5 + sin(_menu_t) * 8.0
-		var z := 55.0 + cos(_menu_t * 0.7) * 2.0
-		_menu_cam.position = Vector3(x, 3.4 + sin(_menu_t * 0.5) * 0.5, z)
-		_menu_cam.look_at(Vector3(-8.0, 4.2, 12.0), Vector3.UP)
+		_menu_t += delta * 0.16
+		var x := -15.5 + sin(_menu_t) * 7.5
+		var z := 58.0 + cos(_menu_t * 0.65) * 2.2
+		_menu_cam.position = Vector3(x, 4.0 + sin(_menu_t * 0.5) * 0.5, z)
+		_menu_cam.look_at(Vector3(-3.0, 6.8, -16.0), Vector3.UP)
 
 	if not GameState.game_started:
 		return
@@ -688,7 +870,7 @@ func _process(delta: float) -> void:
 	if GameState.mission_active:
 		_mission_beacon.rotate_y(delta * 1.4)
 		var ppos := GameState.get_active_pos()
-		if Vector2(ppos.x - GameState.mission_pos.x, ppos.z - GameState.mission_pos.z).length() < 5.8:
+		if Vector2(ppos.x - GameState.mission_pos.x, ppos.z - GameState.mission_pos.z).length() < 6.0:
 			var m: Dictionary = MISSIONS[GameState.mission_idx]
 			var pts: Array = m.points
 			GameState.mission_cp_idx += 1
@@ -704,11 +886,11 @@ func _process(delta: float) -> void:
 			else:
 				GameState.mission_pos = pts[GameState.mission_cp_idx]
 				_mission_beacon.global_position = GameState.mission_pos
-				GameState.mission_changed.emit(m.title, "CHECKPOINT %d / %d  •  +$%d" % [GameState.mission_cp_idx + 1, pts.size(), m.reward], true)
+				GameState.mission_changed.emit(m.title, "CP %d / %d  •  +$%d" % [GameState.mission_cp_idx + 1, pts.size(), m.reward], true)
 
 	_repair_cooldown = maxf(0.0, _repair_cooldown - delta)
 	if GameState.active_vehicle and is_instance_valid(GameState.active_vehicle) and _repair_cooldown <= 0.0:
 		var v := GameState.active_vehicle as DrivableVehicle
-		if v and v.hull_hp < 98.0 and v.global_position.distance_to(_repair_pos) < 5.5:
+		if v and v.hull_hp < 98.0 and v.global_position.distance_to(GameState.repair_pos) < 5.6:
 			v.repair_full()
 			_repair_cooldown = 4.0
