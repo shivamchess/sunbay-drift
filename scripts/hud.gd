@@ -49,6 +49,11 @@ var _vol_sl: HSlider
 var _sens_sl: HSlider
 var _qual_btns: Array[Button] = []
 var _fps_tog: Button
+var _time_btn: Button
+var _mission_box: PanelContainer
+var _mission_t: Label
+var _mission_s: Label
+var _toast_lbl: Label
 var _caller: String = "menu"
 
 
@@ -62,6 +67,8 @@ func _ready() -> void:
 	GameState.stats_changed.connect(_refresh_stats)
 	GameState.settings_changed.connect(_sync_settings)
 	GameState.hit_marker.connect(_flash_hit)
+	GameState.mission_changed.connect(_on_mission_changed)
+	GameState.toast.connect(_show_toast)
 	_refresh_stats()
 	_sync_settings()
 
@@ -214,24 +221,37 @@ class MinimapView extends Control:
 		var b_y2 := c.y + (-90.0 - ppos.z) * scale_m
 		draw_rect(Rect2(0, clampf(bay_y, 0, s.y), s.x, maxf(0, clampf(b_y2, 0, s.y) - clampf(bay_y, 0, s.y))), Color(0.76, 0.66, 0.45, 0.85))
 
-		# Asphalt Road grid lines
+		# Asphalt Road grid lines (clip N-S roads cleanly at the coastal promenade Z=-88)
+		var road_top_y := clampf(c.y + (-88.0 - ppos.z) * scale_m, 0.0, s.y)
 		for rz in [-84.0, -24.0, 36.0, 96.0]:
 			var ry: float = c.y + (float(rz) - ppos.z) * scale_m
 			if ry >= -6 and ry <= s.y + 6:
 				draw_rect(Rect2(0, ry - 3.5, s.x, 7.0), Color(0.24, 0.26, 0.30))
 		for rx in [-96.0, -32.0, 32.0, 96.0]:
 			var cx: float = c.x + (float(rx) - ppos.x) * scale_m
-			if cx >= -6 and cx <= s.x + 6:
-				draw_rect(Rect2(cx - 3.5, 0, 7.0, s.y), Color(0.24, 0.26, 0.30))
+			if cx >= -6 and cx <= s.x + 6 and road_top_y < s.y:
+				draw_rect(Rect2(cx - 3.5, road_top_y, 7.0, s.y - road_top_y), Color(0.24, 0.26, 0.30))
 
-		# Garage/stealable vehicles (cyan dots)
+		# Mission checkpoint diamond on minimap
+		if GameState.mission_active:
+			var mp := c + Vector2(GameState.mission_pos.x - ppos.x, GameState.mission_pos.z - ppos.z) * scale_m
+			mp.x = clampf(mp.x, 8.0, s.x - 8.0)
+			mp.y = clampf(mp.y, 8.0, s.y - 8.0)
+			draw_circle(mp, 5.5, Color(0.98, 0.80, 0.20, 0.95))
+
+		# Vehicles (police red/blue flash, traffic silver, garage cyan)
 		for v in GameState.vehicles:
 			if not is_instance_valid(v) or v == GameState.active_vehicle:
 				continue
 			var vp := c + Vector2(v.global_position.x - ppos.x, v.global_position.z - ppos.z) * scale_m
 			if Rect2(4, 4, s.x - 8, s.y - 8).has_point(vp):
-				var col := Color(0.95, 0.22, 0.22) if (v is DrivableVehicle and v.is_police and GameState.wanted_level > 0 and fmod(Time.get_ticks_msec() * 0.006, 1.0) > 0.5) else (Color(0.24, 0.52, 0.98) if (v is DrivableVehicle and v.is_police) else Color(0.26, 0.78, 0.95))
-				draw_circle(vp, 3.6 if not (v is DrivableVehicle and v.is_police) else 4.5, col)
+				var dv := v as DrivableVehicle
+				var col := Color(0.26, 0.78, 0.95)
+				if dv and dv.is_police:
+					col = Color(0.95, 0.22, 0.22) if (GameState.wanted_level > 0 and fmod(Time.get_ticks_msec() * 0.006, 1.0) > 0.5) else Color(0.24, 0.52, 0.98)
+				elif dv and dv.is_traffic:
+					col = Color(0.76, 0.78, 0.82)
+				draw_circle(vp, 4.5 if (dv and dv.is_police) else 3.4, col)
 
 		# Player chevron
 		var fwd := Vector2(-sin(pyaw), -cos(pyaw)) if GameState.active_vehicle == null else Vector2(sin(pyaw), cos(pyaw))
@@ -268,6 +288,39 @@ func _build_hud() -> void:
 	_cash_lbl = Label.new()
 	_font(_cash_lbl, "mono", 13, WHITE)
 	cash_box.add_child(_cash_lbl)
+
+	# Live Mission Checkpoint card under cash
+	_mission_box = PanelContainer.new()
+	_mission_box.position = Vector2(22, 200)
+	var msb := _box(GLASS, Color(0.98, 0.80, 0.22, 0.55), 3, 1)
+	msb.border_width_left = 3
+	msb.content_margin_left = 10
+	msb.content_margin_right = 12
+	msb.content_margin_top = 6
+	msb.content_margin_bottom = 6
+	_mission_box.add_theme_stylebox_override("panel", msb)
+	_hud_root.add_child(_mission_box)
+	var mv := VBoxContainer.new()
+	mv.add_theme_constant_override("separation", 1)
+	_mission_box.add_child(mv)
+	_mission_t = Label.new()
+	_mission_t.text = "COASTAL SPRINT"
+	_font(_mission_t, "disp", 18, Color(0.98, 0.82, 0.26))
+	mv.add_child(_mission_t)
+	_mission_s = Label.new()
+	_mission_s.text = "CHECKPOINT 1 / 3  •  +$400"
+	_font(_mission_s, "mono", 11, WHITE)
+	mv.add_child(_mission_s)
+
+	# Toast banner
+	_toast_lbl = Label.new()
+	_toast_lbl.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_toast_lbl.position = Vector2(-240, 26)
+	_toast_lbl.custom_minimum_size = Vector2(480, 36)
+	_toast_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_font(_toast_lbl, "disp", 26, Color(0.98, 0.84, 0.30))
+	_toast_lbl.visible = false
+	_hud_root.add_child(_toast_lbl)
 
 	_fps_lbl = Label.new()
 	_fps_lbl.position = Vector2(178, 22)
@@ -417,11 +470,19 @@ func _build_hud() -> void:
 	)
 	_foot_ctrl.add_child(_weapon_btn)
 
+	var ammo_box := PanelContainer.new()
+	ammo_box.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	ammo_box.position = Vector2(-154, -242)
+	var asb := _box(GLASS, LINE, 3, 1)
+	asb.content_margin_left = 10
+	asb.content_margin_right = 10
+	asb.content_margin_top = 3
+	asb.content_margin_bottom = 3
+	ammo_box.add_theme_stylebox_override("panel", asb)
+	_foot_ctrl.add_child(ammo_box)
 	_ammo_lbl = Label.new()
-	_ammo_lbl.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_ammo_lbl.position = Vector2(-154, -234)
 	_font(_ammo_lbl, "mono", 14, WHITE)
-	_foot_ctrl.add_child(_ammo_lbl)
+	ammo_box.add_child(_ammo_lbl)
 
 	_enter_btn = _pad_btn("ENTER CAR", Vector2(236, 66), Color(0.14, 0.56, 0.78))
 	_enter_btn.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
@@ -514,7 +575,7 @@ func _set_drive(kind: String, val: float) -> void:
 func _build_pause() -> void:
 	_pause_root = _dim()
 	add_child(_pause_root)
-	var card := _sheet(Vector2(380, 340))
+	var card := _sheet(Vector2(380, 470))
 	_pause_root.add_child(card)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 12)
@@ -539,7 +600,22 @@ func _build_pause() -> void:
 		_pause_root.visible = false
 	)
 	v.add_child(cl)
-	var rs := _big_btn("RESTART CITY", Vector2(320, 50), false)
+	_time_btn = _big_btn("TIME: AUTO", Vector2(320, 48), false)
+	_time_btn.pressed.connect(func() -> void:
+		GameState.time_mode = (GameState.time_mode + 1) % 4
+		GameState.save_settings()
+		var names := ["AUTO", "DAY", "SUNSET", "NIGHT"]
+		_time_btn.text = "TIME: " + names[GameState.time_mode]
+	)
+	v.add_child(_time_btn)
+	var sv := _big_btn("SAVE GAME", Vector2(320, 48), false)
+	sv.pressed.connect(func() -> void:
+		GameState.save_game()
+		_pause_root.visible = false
+		_show_toast("PROGRESS SAVED")
+	)
+	v.add_child(sv)
+	var rs := _big_btn("RESTART CITY", Vector2(320, 48), false)
 	rs.pressed.connect(func() -> void:
 		_pause_root.visible = false
 		GameState.reset_refs()
@@ -706,6 +782,9 @@ func _sync_settings() -> void:
 	for i in range(_qual_btns.size()):
 		var act := (GameState.quality == i)
 		_qual_btns[i].add_theme_stylebox_override("normal", _box(CYAN if act else GLASS, WHITE if act else LINE, 4, 1))
+	if _time_btn:
+		var tnames: Array[String] = ["AUTO", "DAY", "SUNSET", "NIGHT"]
+		_time_btn.text = "TIME: " + tnames[clampi(GameState.time_mode, 0, 3)]
 
 
 func _refresh_stats() -> void:
@@ -721,6 +800,24 @@ func _refresh_stats() -> void:
 	if driving:
 		var v := GameState.active_vehicle as DrivableVehicle
 		_cam_btn.text = "CAM: " + ("1P" if v.first_person else "3P")
+
+
+func _on_mission_changed(title_str: String, sub_str: String, active: bool) -> void:
+	if _mission_box:
+		_mission_box.visible = active
+		_mission_t.text = title_str
+		_mission_s.text = sub_str
+
+
+func _show_toast(msg: String) -> void:
+	if not _toast_lbl:
+		return
+	_toast_lbl.text = msg
+	_toast_lbl.visible = true
+	get_tree().create_timer(2.6).timeout.connect(func() -> void:
+		if is_instance_valid(_toast_lbl):
+			_toast_lbl.visible = false
+	)
 
 
 func _flash_hit() -> void:

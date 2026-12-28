@@ -90,17 +90,20 @@ func take_damage(dmg: float, hit_dir: Vector3) -> void:
 		GameState.add_wanted(1)
 	else:
 		GameState.add_wanted(1)
-	velocity.x += hit_dir.x * 3.5
-	velocity.z += hit_dir.z * 3.5
+	GameState.spawn_fx_burst(global_position + Vector3(0, 1.0, 0), Color(0.95, 0.35, 0.25))
+	velocity.x += hit_dir.x * 5.2
+	velocity.z += hit_dir.z * 5.2
 	if hp <= 0.0:
 		dead = true
 		_respawn_timer = 22.0
 		collision_layer = 0
+		velocity.y = 4.6
+		if _model_root:
+			_model_root.rotation_degrees = Vector3(randf_range(65, 88), randf_range(-30, 30), randf_range(-25, 25))
 		_play_anim("Death")
 		GameState.knockdowns += 1
 		GameState.cash += 50 if is_police else 20
 		GameState.stats_changed.emit()
-		# Alert nearby peds to flee
 		for other in GameState.npcs:
 			if other != self and is_instance_valid(other) and other.global_position.distance_to(global_position) < 26.0:
 				if other.has_method("alert_flee"):
@@ -113,23 +116,32 @@ func take_damage(dmg: float, hit_dir: Vector3) -> void:
 
 func _physics_process(delta: float) -> void:
 	if dead:
+		if not is_on_floor():
+			velocity.y -= 18.0 * delta
+			move_and_slide()
 		_respawn_timer -= delta
 		if _respawn_timer <= 0.0:
-			# Respawn cleanly far out of sight
 			dead = false
 			hp = 90.0 if is_police else 50.0
 			global_position = _spawn_pos
+			if _model_root:
+				_model_root.rotation_degrees = Vector3.ZERO
 			collision_layer = 4
 			_play_anim("Walk")
 		return
+
+	var ppos := GameState.get_active_pos()
+	var dist_to_player := global_position.distance_to(ppos)
+	# Distance LOD: pause AI/movement updates for distant NPCs beyond 95m
+	if dist_to_player > 95.0 and not is_police:
+		visible = false
+		return
+	visible = true
 
 	if not is_on_floor():
 		velocity.y -= 18.0 * delta
 	else:
 		velocity.y = 0.0
-
-	var ppos := GameState.get_active_pos()
-	var dist_to_player := global_position.distance_to(ppos)
 
 	if is_police and GameState.wanted_level > 0 and GameState.game_started:
 		var dir := ppos - global_position
