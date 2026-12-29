@@ -62,6 +62,8 @@ var station_positions: Array[Vector3] = []
 var repair_pos: Vector3 = Vector3(52.0, 0.2, 20.0)
 var world_root: Node3D = null
 var ballistics: Node3D = null
+var pool_manager: Node3D = null
+var planar_refl: Node3D = null
 var metro_system: Node3D = null
 var grass_field: Node3D = null
 var sun_light: DirectionalLight3D = null
@@ -129,6 +131,8 @@ func reset_refs() -> void:
 	street_bulbs.clear()
 	world_root = null
 	ballistics = null
+	pool_manager = null
+	planar_refl = null
 	metro_system = null
 	grass_field = null
 	sun_light = null
@@ -311,6 +315,8 @@ func _apply_graphics() -> void:
 	if sun_light:
 		sun_light.shadow_enabled = true
 		sun_light.directional_shadow_max_distance = 100.0 if quality == 0 else (155.0 if quality == 1 else 210.0)
+	if planar_refl and planar_refl.has_method("set_enabled"):
+		planar_refl.set_enabled(quality >= 1)
 
 
 func play_sfx(path: String, volume_db: float = -4.0, pitch: float = 1.0) -> void:

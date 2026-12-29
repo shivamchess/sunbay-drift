@@ -3,6 +3,10 @@ extends Node3D
 var foot_player: FootPlayer
 var hud: SunbayHUD
 var ballistics: BallisticsSystem
+var pool_manager: PoolManager
+var imposters: ImposterSystem
+var proc_gen: ProceduralCityGen
+var planar_refl: PlanarReflection
 var metro: MetroSystem
 var grass_field: GrassField
 
@@ -10,6 +14,10 @@ var _menu_cam: Camera3D
 var _menu_t: float = 0.0
 var _sky_mat: PanoramaSkyMaterial
 var _env: Environment
+var _lut_day: ImageTexture
+var _lut_sunset: ImageTexture
+var _lut_night: ImageTexture
+var _active_lut_key: String = ""
 var _sun: DirectionalLight3D
 var _water_mat: ShaderMaterial
 var _road_mat: ShaderMaterial
@@ -53,9 +61,19 @@ func _ready() -> void:
 	GameState.world_root = self
 	GameState.init_fx_pool(self)
 
+	pool_manager = PoolManager.new()
+	add_child(pool_manager)
+	GameState.pool_manager = pool_manager
+
 	ballistics = BallisticsSystem.new()
 	add_child(ballistics)
 	GameState.ballistics = ballistics
+
+	imposters = ImposterSystem.new()
+	add_child(imposters)
+
+	proc_gen = ProceduralCityGen.new()
+	add_child(proc_gen)
 
 	_setup_sun_and_sky()
 	_build_ground_roads_curbs_and_beach()
@@ -66,6 +84,11 @@ func _ready() -> void:
 	_build_streetlamps_and_signals()
 	_build_metro()
 	_build_reflection_probes()
+	proc_gen.build_batched_road_markings(ROAD_XS, ROAD_ZS)
+	proc_gen.build_procedural_bollards_and_clutter()
+	proc_gen.build_procedural_coastal_hills()
+	proc_gen.build_procedural_distant_skyline()
+	proc_gen.build_procedural_outer_foliage(imposters)
 	_spawn_vehicles_and_traffic()
 	_spawn_workers_and_citizens()
 	_build_mission_beacon()
@@ -133,7 +156,39 @@ func _add_flat(size: Vector3, pos: Vector3, mat: Material) -> void:
 	add_child(mi)
 
 
-func _spawn_hd(slug: String, pos: Vector3, rot_y: float = 0.0, add_col := false, add_to_minimap := false, col_inset: float = 0.88, cyl_col := false, max_vis: float = 0.0, grp: String = "") -> Node3D:
+func _find_base_pole_offset(root: Node3D) -> Vector3:
+	# Compute actual XZ centroid of geometry near ground (y in [0.05, 1.9]) so L-shaped street lamps,
+	# curved palm trunks, umbrellas & billboards get colliders DEAD-CENTER on the real pole!
+	var sum := Vector3.ZERO
+	var cnt := 0
+	var stack: Array[Node] = [root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			if mi.mesh:
+				var rel := root.global_transform.affine_inverse() * mi.global_transform
+				for si in range(mi.mesh.get_surface_count()):
+					var arrs := mi.mesh.surface_get_arrays(si)
+					if arrs.is_empty():
+						continue
+					var verts: PackedVector3Array = arrs[Mesh.ARRAY_VERTEX]
+					var step := maxi(1, verts.size() / 400)
+					var idx := 0
+					while idx < verts.size():
+						var v := rel * verts[idx]
+						if v.y >= 0.05 and v.y <= 1.9:
+							sum += Vector3(v.x, 0.0, v.z)
+							cnt += 1
+						idx += step
+		for c in n.get_children():
+			stack.append(c)
+	if cnt > 0:
+		return (sum / float(cnt)).rotated(Vector3.UP, root.rotation.y)
+	return Vector3.ZERO
+
+
+func _spawn_hd(slug: String, pos: Vector3, rot_y: float = 0.0, add_col := false, add_to_minimap := false, col_inset: float = 0.92, cyl_col := false, max_vis: float = 0.0, grp: String = "") -> Node3D:
 	var path := "res://assets/models/hd/%s.glb" % slug
 	var ps := load(path) as PackedScene
 	if not ps:
@@ -148,25 +203,45 @@ func _spawn_hd(slug: String, pos: Vector3, rot_y: float = 0.0, add_col := false,
 	if add_col or add_to_minimap:
 		var sz := GameState.get_asset_size(slug, Vector3(12, 18, 12))
 		var swapped := (int(abs(round(rot_y))) % 180) == 90
-		var w := sz.z if swapped else sz.x
-		var d := sz.x if swapped else sz.z
+		var w_aabb := sz.z if swapped else sz.x
+		var d_aabb := sz.x if swapped else sz.z
 		if add_col:
-			if cyl_col:
+			if "gas-station" in slug:
+				# Open drive-through gas station canopy: solid roof + 4 real column colliders (no solid wall blocking driveway!)
+				_static_box(Vector3(sz.x * 0.95, 0.9, sz.z * 0.92), pos + Vector3(0, sz.y - 0.8, 0), null, Vector3(0, rot_y, 0), grp)
+				for cx: float in [-sz.x * 0.36, sz.x * 0.36]:
+					for cz: float in [-sz.z * 0.28, sz.z * 0.28]:
+						var loff := Vector3(cx, sz.y * 0.45, cz).rotated(Vector3.UP, deg_to_rad(rot_y))
+						_static_box(Vector3(0.75, sz.y * 0.9, 0.75), pos + loff, null, Vector3(0, rot_y, 0), grp)
+			elif cyl_col:
+				var base_off := _find_base_pole_offset(inst)
 				var sb := StaticBody3D.new()
-				sb.position = pos + Vector3(0, sz.y * 0.5, 0)
+				sb.position = pos + base_off + Vector3(0, sz.y * 0.5, 0)
 				sb.collision_layer = 1
 				if grp != "": sb.add_to_group(grp)
 				var c := CollisionShape3D.new()
 				var cy := CylinderShape3D.new()
-				cy.radius = clampf(minf(w, d) * 0.16, 0.24, 0.52)
+				cy.radius = clampf(minf(sz.x, sz.z) * 0.14, 0.26, 0.52)
 				cy.height = maxf(sz.y, 1.0)
 				c.shape = cy
 				sb.add_child(c)
 				add_child(sb)
 			else:
-				_static_box(Vector3(w * col_inset, maxf(sz.y, 0.6), d * col_inset), pos + Vector3(0, sz.y * 0.5, 0), null, Vector3.ZERO, grp)
+				# TRUE rotated oriented box collider matching the exact visual mesh yaw!
+				_static_box(Vector3(sz.x * col_inset, maxf(sz.y, 0.7), sz.z * col_inset), pos + Vector3(0, sz.y * 0.5, 0), null, Vector3(0, rot_y, 0), grp)
+
+		# CPU Occlusion Culling BoxOccluder3D inside large solid buildings!
+		if add_to_minimap and sz.y >= 10.0 and not ("gas-station" in slug or "construction" in slug or "stilt" in slug):
+			var occ := OccluderInstance3D.new()
+			var bocc := BoxOccluder3D.new()
+			bocc.size = Vector3(sz.x * 0.76, sz.y * 0.86, sz.z * 0.76)
+			occ.occluder = bocc
+			occ.position = pos + Vector3(0, sz.y * 0.43, 0)
+			occ.rotation_degrees = Vector3(0, rot_y, 0)
+			add_child(occ)
+
 		if add_to_minimap:
-			GameState.building_rects.append(Rect2(pos.x - w * 0.45, pos.z - d * 0.45, w * 0.9, d * 0.9))
+			GameState.building_rects.append(Rect2(pos.x - w_aabb * 0.45, pos.z - d_aabb * 0.45, w_aabb * 0.9, d_aabb * 0.9))
 	return inst
 
 
@@ -204,10 +279,24 @@ func _apply_vis_range(n: Node, dist: float) -> void:
 		_apply_vis_range(c, dist)
 
 
+func _make_color_lut(shadow_tint: Color, mid_tint: Color, high_tint: Color, contrast: float) -> ImageTexture:
+	var img := Image.create(64, 1, false, Image.FORMAT_RGBA8)
+	for i in range(64):
+		var t := float(i) / 63.0
+		var c := clampf((t - 0.5) * contrast + 0.5, 0.0, 1.0)
+		var tint := shadow_tint.lerp(mid_tint, smoothstep(0.0, 0.55, c)).lerp(high_tint, smoothstep(0.45, 1.0, c))
+		img.set_pixel(i, 0, Color(clampf(c * tint.r, 0.0, 1.0), clampf(c * tint.g, 0.0, 1.0), clampf(c * tint.b, 0.0, 1.0), 1.0))
+	return ImageTexture.create_from_image(img)
+
+
 func _setup_sun_and_sky() -> void:
 	_hdris["day"] = load("res://assets/hdri/sky_noon.hdr")
 	_hdris["sunset"] = load("res://assets/hdri/sky_sunset.hdr")
 	_hdris["night"] = load("res://assets/hdri/sky_night.hdr")
+
+	_lut_day = _make_color_lut(Color(0.95, 0.99, 1.04), Color(1.0, 1.0, 1.0), Color(1.03, 1.01, 0.96), 1.06)
+	_lut_sunset = _make_color_lut(Color(0.88, 0.94, 1.08), Color(1.02, 0.98, 0.94), Color(1.08, 0.97, 0.86), 1.12)
+	_lut_night = _make_color_lut(Color(0.82, 0.92, 1.14), Color(0.94, 0.98, 1.08), Color(1.08, 0.96, 0.84), 1.14)
 
 	var sky := Sky.new()
 	_sky_mat = PanoramaSkyMaterial.new()
@@ -222,16 +311,18 @@ func _setup_sun_and_sky() -> void:
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	_env.ambient_light_energy = 0.40
-	# AgX filmic tonemapping for Unreal-like highlight roll-off!
 	_env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	_env.tonemap_exposure = 0.86
+	_env.tonemap_exposure = 0.88
 	_env.glow_enabled = true
-	_env.glow_intensity = 0.38
-	_env.glow_bloom = 0.14
-	_env.glow_hdr_threshold = 1.05
+	_env.glow_intensity = 0.48
+	_env.glow_bloom = 0.16
+	_env.glow_hdr_threshold = 0.90
+	_env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	_env.adjustment_enabled = true
-	_env.adjustment_contrast = 1.07
-	_env.adjustment_saturation = 1.08
+	_env.adjustment_contrast = 1.06
+	_env.adjustment_saturation = 1.10
+	_env.adjustment_color_correction = _lut_sunset
+	_active_lut_key = "sunset"
 	_env.fog_enabled = true
 	_env.fog_light_color = Color(0.84, 0.66, 0.52)
 	_env.fog_density = 0.0012
@@ -266,6 +357,12 @@ func _update_day_night_lighting() -> void:
 	if want_key != _active_hdri_key and _hdris.has(want_key) and _hdris[want_key]:
 		_sky_mat.panorama = _hdris[want_key]
 		_active_hdri_key = want_key
+	if want_key != _active_lut_key:
+		_active_lut_key = want_key
+		_env.adjustment_color_correction = _lut_night if want_key == "night" else (_lut_sunset if want_key == "sunset" else _lut_day)
+
+	if proc_gen:
+		proc_gen.set_night_factor(1.0 if GameState.is_night else (sunset_t * 0.55))
 
 	var sky_horizon := Color(0.05, 0.09, 0.18).lerp(Color(0.58, 0.72, 0.88), day_t).lerp(Color(0.95, 0.60, 0.36), sunset_t * 0.78)
 	var sky_zenith := Color(0.02, 0.04, 0.11).lerp(Color(0.14, 0.38, 0.72), day_t).lerp(Color(0.22, 0.30, 0.56), sunset_t * 0.62)
@@ -302,13 +399,13 @@ func _update_day_night_lighting() -> void:
 
 
 func _build_ground_roads_curbs_and_beach() -> void:
-	# Expanded terrain base blending cleanly toward coastal horizon!
-	var grass := _pbr_mat("grass", Vector3(88, 72, 1), 0.94, Color(0.56, 0.68, 0.48), 0.25)
-	_static_box(Vector3(840, 1.0, 620), Vector3(0, -0.5, 160), grass)
+	# Expanded terrain base ending cleanly at boardwalk edge (Z = -96) so the ocean bay is completely open!
+	var grass := _pbr_mat("grass", Vector3(96, 56, 1), 0.94, Color(0.56, 0.68, 0.48), 0.25)
+	_static_box(Vector3(960, 1.0, 460), Vector3(0, -0.5, 134.0), grass)
 
-	# Golden beach sloping smoothly into ocean bay (Z < -96)
-	var sand := _pbr_mat("sand", Vector3(68, 10, 1), 0.96, Color(0.90, 0.82, 0.66), 0.30)
-	_static_box(Vector3(860, 0.9, 32), Vector3(0, -0.72, -112), sand, Vector3(-1.8, 0, 0))
+	# Golden beach sloping smoothly into ocean bay (Z = -96 down beneath water y = -0.46 at Z ~ -116.5)
+	var sand := _pbr_mat("sand", Vector3(76, 10, 1), 0.96, Color(0.90, 0.82, 0.66), 0.30)
+	_static_box(Vector3(960, 0.9, 34), Vector3(0, -0.77, -112.0), sand, Vector3(-1.8, 0, 0))
 
 	# World-space macro-variation wet asphalt shader (zero UV stretching, subtle realistic dampness!)
 	_road_mat = ShaderMaterial.new()
@@ -318,48 +415,21 @@ func _build_ground_roads_curbs_and_beach() -> void:
 	_road_mat.set_shader_parameter("rough_tex", load("res://assets/textures/pbr/asphalt_roughness.jpg"))
 	_road_mat.set_shader_parameter("puddle_amount", 0.16 if GameState.quality >= 1 else 0.0)
 
-	var stripe_y := StandardMaterial3D.new(); stripe_y.albedo_color = Color(0.86, 0.68, 0.16); stripe_y.roughness = 0.72
-	var stripe_w := StandardMaterial3D.new(); stripe_w.albedo_color = Color(0.84, 0.84, 0.82); stripe_w.roughness = 0.78
-
-	# E-W avenues
+	# E-W avenues (dashed centerlines & crosswalks batched by ProceduralCityGen into 2 draw calls!)
 	for rz in ROAD_ZS:
 		_add_flat(Vector3(388, 0.04, ROAD_W), Vector3(0, 0.015, rz), _road_mat)
-		var x := -176.0
-		while x < 176.0:
-			var near_ix := false
-			for rx in ROAD_XS:
-				if absf(x - rx) < 10.5: near_ix = true
-			if not near_ix:
-				_add_flat(Vector3(3.8, 0.014, 0.18), Vector3(x, 0.038, rz - 0.18), stripe_y)
-				_add_flat(Vector3(3.8, 0.014, 0.18), Vector3(x, 0.038, rz + 0.18), stripe_y)
-			x += 8.8
 
 	# N-S avenues
 	for rx in ROAD_XS:
 		_add_flat(Vector3(ROAD_W, 0.04, 286), Vector3(rx, 0.019, 44.0), _road_mat)
-		var z := -84.0
-		while z < 168.0:
-			var near_iz := false
-			for rz in ROAD_ZS:
-				if absf(z - rz) < 10.5: near_iz = true
-			if not near_iz:
-				_add_flat(Vector3(0.18, 0.014, 3.8), Vector3(rx - 0.18, 0.041, z), stripe_y)
-				_add_flat(Vector3(0.18, 0.014, 3.8), Vector3(rx + 0.18, 0.041, z), stripe_y)
-			z += 8.8
 
-	# Crosswalks at major central & metro intersections
-	for ix in [-96.0, -32.0, 32.0, 96.0]:
-		for iz in [-24.0, 36.0, 96.0]:
-			for k in range(-2, 3):
-				var off := float(k) * 2.1
-				_add_flat(Vector3(0.85, 0.012, 2.8), Vector3(ix + off, 0.044, iz + 8.4), stripe_w)
-				_add_flat(Vector3(0.85, 0.012, 2.8), Vector3(ix + off, 0.044, iz - 8.4), stripe_w)
-				_add_flat(Vector3(2.8, 0.012, 0.85), Vector3(ix + 8.4, 0.044, iz + off), stripe_w)
-				_add_flat(Vector3(2.8, 0.012, 0.85), Vector3(ix - 8.4, 0.044, iz + off), stripe_w)
-
-	# Raised sidewalk slabs + darker beveled concrete curbs across all 20 city blocks!
-	var sw_mat := _pbr_mat("sidewalk_slab", Vector3(8, 8, 1), 0.90, Color(0.76, 0.75, 0.72), 0.10)
-	var curb_mat := _pbr_mat("concrete", Vector3(6, 1, 1), 0.88, Color(0.58, 0.58, 0.56), 0.18)
+	# Raised sidewalk slabs using imperfect weathered concrete PBR shader!
+	var sw_mat := ShaderMaterial.new()
+	sw_mat.shader = load("res://assets/shaders/concrete_imperfect.gdshader")
+	sw_mat.set_shader_parameter("albedo_tex", load("res://assets/textures/pbr/sidewalk_slab_color.jpg"))
+	sw_mat.set_shader_parameter("normal_tex", load("res://assets/textures/pbr/sidewalk_slab_normalgl.jpg"))
+	sw_mat.set_shader_parameter("rough_tex", load("res://assets/textures/pbr/sidewalk_slab_roughness.jpg"))
+	var curb_mat := _pbr_mat("concrete", Vector3(6, 1, 1), 0.88, Color(0.56, 0.56, 0.54), 0.22)
 	var park_lawn_mat := _pbr_mat("grass", Vector3(12, 12, 1), 0.94, Color(0.50, 0.66, 0.42), 0.28)
 	var bw := 49.4
 	var bd := 45.4
@@ -367,7 +437,6 @@ func _build_ground_roads_curbs_and_beach() -> void:
 		for bz: float in [-54.0, 6.0, 66.0, 126.0]:
 			var is_park: bool = (bx == -128.0 and (bz == -54.0 or bz == 6.0)) or (bx == 0.0 and bz == 126.0)
 			_static_box(Vector3(bw, 0.20, bd), Vector3(bx, 0.04, bz), park_lawn_mat if is_park else sw_mat)
-			# Crisp raised curb trim framing each block
 			for sz_sign: float in [-1.0, 1.0]:
 				_add_flat(Vector3(bw + 0.35, 0.22, 0.42), Vector3(bx, 0.05, bz + sz_sign * (bd * 0.5)), curb_mat)
 			for sx_sign: float in [-1.0, 1.0]:
@@ -398,14 +467,22 @@ func _build_realistic_bay_water() -> void:
 	pm.subdivide_depth = 32
 	_water_mat = ShaderMaterial.new()
 	_water_mat.shader = load("res://assets/shaders/realistic_water.gdshader")
-	_water_mat.set_shader_parameter("shore_z", -104.0)
+	_water_mat.set_shader_parameter("shore_z", -114.0)
 	pm.material = _water_mat
 	wm.mesh = pm
+	wm.layers = 1 << 19  # Excluded from PlanarReflection camera cull_mask!
 	wm.position = Vector3(0, -0.46, -320)
 	add_child(wm)
 
+	planar_refl = PlanarReflection.new()
+	planar_refl.water_y = -0.46
+	add_child(planar_refl)
+	planar_refl.setup(_water_mat)
+	planar_refl.set_enabled(GameState.quality >= 1)
+	GameState.planar_refl = planar_refl
+
 	for ys in [[-68.0, -142.0, 72.0], [72.0, -148.0, -108.0], [-145.0, -162.0, 18.0]]:
-		var y := _spawn_hd("luxury-motor-yacht", Vector3(ys[0], -0.62, ys[1]), ys[2])
+		var y := _spawn_hd("luxury-motor-yacht", Vector3(ys[0], -0.62, ys[1]), ys[2], true, false, 0.82)
 		_yachts.append(y)
 
 
@@ -450,11 +527,11 @@ func _build_districts_and_buildings() -> void:
 		_spawn_hd(b[0], b[1], b[2], true, true, 0.88)
 
 	# Beachfront stilt houses & lifeguard tower on sand
-	_spawn_hd("beach-house-on-stilts", Vector3(-124.0, -0.35, -104.0), 0.0, true, true, 0.85)
-	_spawn_hd("beach-house-on-stilts", Vector3(-76.0,  -0.35, -104.0), 0.0, true, true, 0.85)
-	_spawn_hd("beach-house-on-stilts", Vector3(76.0,   -0.35, -104.0), 0.0, true, true, 0.85)
-	_spawn_hd("beach-house-on-stilts", Vector3(124.0,  -0.35, -104.0), 0.0, true, true, 0.85)
-	_spawn_hd("lifeguard-tower",       Vector3(0.0,    -0.45, -107.0), 180.0, true, false, 0.72)
+	_spawn_hd("beach-house-on-stilts", Vector3(-124.0, -0.12, -104.0), 0.0, true, true, 0.85)
+	_spawn_hd("beach-house-on-stilts", Vector3(-76.0,  -0.12, -104.0), 0.0, true, true, 0.85)
+	_spawn_hd("beach-house-on-stilts", Vector3(76.0,   -0.12, -104.0), 0.0, true, true, 0.85)
+	_spawn_hd("beach-house-on-stilts", Vector3(124.0,  -0.12, -104.0), 0.0, true, true, 0.85)
+	_spawn_hd("lifeguard-tower",       Vector3(0.0,    -0.18, -107.0), 180.0, true, false, 0.72)
 
 	# Central Park stone fountain centerpiece!
 	_spawn_hd("stone-garden-fountain", Vector3(-128.0, 0.14, 6.0), 0.0, true, false, 0.85)
@@ -500,16 +577,22 @@ func _build_grass_and_landscaping() -> void:
 	var palms := [
 		-140.0, -110.0, -86.0, -58.0, -44.0, -14.0, 14.0, 44.0, 58.0, 86.0, 114.0, 142.0,
 	]
+	var palm_imposter_pts: Array[Vector3] = []
 	for px in palms:
-		_spawn_hd("coconut-palm-tree", Vector3(px, 0.14, -95.2), randf_range(0, 360), true, false, 0.25, true)
+		var pp := Vector3(px, 0.14, -95.2)
+		_spawn_hd("coconut-palm-tree", pp, randf_range(0, 360), true, false, 0.25, true, 108.0)
+		palm_imposter_pts.append(pp)
 	for pv in [
 		Vector3(-22.0, 0.14, 57.5), Vector3(0.0, 0.14, 57.5), Vector3(22.0, 0.14, 57.5),
 		Vector3(-42.0, 0.14, 57.5), Vector3(-114.0, 0.14, -6.0), Vector3(-142.0, 0.14, 18.0),
 		Vector3(-142.0, 0.14, -40.0), Vector3(-114.0, 0.14, -66.0), Vector3(12.0, 0.14, 114.0),
 	]:
-		_spawn_hd("coconut-palm-tree", pv, randf_range(0, 360), true, false, 0.25, true)
+		_spawn_hd("coconut-palm-tree", pv, randf_range(0, 360), true, false, 0.25, true, 108.0)
+		palm_imposter_pts.append(pv)
+	if imposters:
+		imposters.build_palm_imposters(palm_imposter_pts, 92.0)
 
-	# Hedges & 3D bushes lining parks & Palm Drive Showcase Plaza!
+	# Hedges & 3D bushes lining parks & Palm Drive Showcase Plaza! (ALL solid!)
 	for hx in [-18.0, -10.0, 6.0, 14.0]:
 		_spawn_hd("boxwood-hedge-section", Vector3(hx, 0.14, 56.5), 0.0, true, false, 0.88, false, 110.0)
 	for bp in [
@@ -517,8 +600,8 @@ func _build_grass_and_landscaping() -> void:
 		Vector3(-136.0, 0.14, -48.0), Vector3(-118.0, 0.14, -60.0), Vector3(-16.0, 0.14, 43.8),
 		Vector3(16.0, 0.14, 43.8), Vector3(18.0, 0.14, 112.0), Vector3(-18.0, 0.14, 118.0),
 	]:
-		_spawn_hd("round-green-bush", bp, randf_range(0, 360), true, false, 0.72, false, 95.0)
-		_spawn_hd("fern-bush", bp + Vector3(1.4, 0.0, 0.9), randf_range(0, 360), false, false, 0.5, false, 70.0)
+		_spawn_hd("round-green-bush", bp, randf_range(0, 360), true, false, 0.78, false, 95.0)
+		_spawn_hd("fern-bush", bp + Vector3(1.4, 0.0, 0.9), randf_range(0, 360), true, false, 0.65, false, 70.0)
 
 
 func _build_street_dressing_and_props() -> void:
@@ -592,14 +675,19 @@ func _build_streetlamps_and_signals() -> void:
 	var lamp_bulb_mat := StandardMaterial3D.new()
 	lamp_bulb_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	lamp_bulb_mat.albedo_color = Color(1.0, 0.90, 0.68)
+	lamp_bulb_mat.emission_enabled = true
+	lamp_bulb_mat.emission = Color(1.0, 0.86, 0.56)
+	lamp_bulb_mat.emission_energy_multiplier = 3.5
 
 	var placed_lights := 0
 	for rx in [-104.0, -39.5, -24.5, 24.5, 39.5, 104.0]:
+		var arm_dir: float = 1.0 if rx in [-104.0, -39.5, 24.5] else -1.0
+		var lamp_yaw: float = 90.0 if arm_dir > 0.0 else -90.0
 		for lz in [-76.0, -33.0, 27.5, 46.5, 104.0]:
-			_spawn_hd("modern-led-street-light", Vector3(rx, 0.14, lz), -90.0 if rx < 0 else 90.0, true, false, 0.25, true, 165.0)
+			_spawn_hd("modern-led-street-light", Vector3(rx, 0.14, lz), lamp_yaw, true, false, 0.25, true, 165.0)
 			if placed_lights < 10 and lz in [-33.0, 27.5, 46.5] and absf(rx) in [24.5, 104.0]:
 				var omni := OmniLight3D.new()
-				omni.position = Vector3(rx + (1.6 if rx < 0 else -1.6), 6.6, lz)
+				omni.position = Vector3(rx + arm_dir * 1.6, 6.6, lz)
 				omni.light_color = Color(1.0, 0.84, 0.56)
 				omni.light_energy = 7.4
 				omni.omni_range = 34.0
@@ -611,7 +699,7 @@ func _build_streetlamps_and_signals() -> void:
 			var bm := MeshInstance3D.new()
 			var sm := BoxMesh.new(); sm.size = Vector3(0.45, 0.10, 0.22); sm.material = lamp_bulb_mat
 			bm.mesh = sm
-			bm.position = Vector3(rx + (1.6 if rx < 0 else -1.6), 7.22, lz)
+			bm.position = Vector3(rx + arm_dir * 1.6, 7.22, lz)
 			bm.visible = GameState.is_night
 			add_child(bm)
 			GameState.street_bulbs.append(bm)

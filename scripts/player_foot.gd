@@ -279,10 +279,14 @@ func _emit_ammo() -> void:
 	ammo_changed.emit(WEAPONS[idx].name, _ammo[idx], WEAPONS[idx].mag)
 
 
+var _jump_buffer: float = 0.0
+var _coyote_timer: float = 0.0
+var _was_in_air: bool = false
+
+
 func jump() -> void:
-	if active and not entering_veh and is_on_floor():
-		velocity.y = 7.2
-		GameState.play_footstep(_get_surface(), true)
+	if active and not entering_veh:
+		_jump_buffer = 0.16
 
 
 func _get_surface() -> String:
@@ -386,7 +390,6 @@ func _physics_process(delta: float) -> void:
 	if not active:
 		return
 
-	# Smooth walk-to-door -> open door -> step inside sequence! (Player never vanishes instantly!)
 	if entering_veh:
 		if not is_instance_valid(entering_veh):
 			entering_veh = null
@@ -416,10 +419,28 @@ func _physics_process(delta: float) -> void:
 		fire_once()
 	_recoil_kick = lerp(_recoil_kick, 0.0, 14.0 * delta)
 
-	if not is_on_floor():
-		velocity.y -= 19.0 * delta
+	# Grounding, Coyote Time & Jump Buffer (FIXES jump getting wiped to 0.0!)
+	var on_ground := is_on_floor()
+	if on_ground:
+		if _was_in_air and velocity.y < -3.0:
+			GameState.play_footstep(_get_surface(), true)
+		_coyote_timer = 0.16
+		_was_in_air = false
+		if velocity.y < 0.0:
+			velocity.y = 0.0
 	else:
-		velocity.y = 0.0
+		_coyote_timer = maxf(0.0, _coyote_timer - delta)
+		_was_in_air = true
+		velocity.y -= 19.5 * delta
+
+	if _jump_buffer > 0.0:
+		_jump_buffer = maxf(0.0, _jump_buffer - delta)
+		if _coyote_timer > 0.0:
+			velocity.y = 8.2
+			_coyote_timer = 0.0
+			_jump_buffer = 0.0
+			_was_in_air = true
+			GameState.play_footstep(_get_surface(), true)
 
 	var mv := move_vec
 	var kb := Vector2.ZERO
@@ -436,17 +457,21 @@ func _physics_process(delta: float) -> void:
 	var right := global_transform.basis.x
 	var dir := (right * mv.x + fwd * (-mv.y))
 	dir.y = 0.0
+	var accel := (10.0 if on_ground else 4.2) * delta
 	if dir.length_squared() > 0.001:
-		velocity.x = lerp(velocity.x, dir.x * target_spd, 10.0 * delta)
-		velocity.z = lerp(velocity.z, dir.z * target_spd, 10.0 * delta)
+		velocity.x = lerp(velocity.x, dir.x * target_spd, accel)
+		velocity.z = lerp(velocity.z, dir.z * target_spd, accel)
 	else:
-		velocity.x = lerp(velocity.x, 0.0, 12.0 * delta)
-		velocity.z = lerp(velocity.z, 0.0, 12.0 * delta)
+		velocity.x = lerp(velocity.x, 0.0, (12.0 if on_ground else 2.2) * delta)
+		velocity.z = lerp(velocity.z, 0.0, (12.0 if on_ground else 2.2) * delta)
 
+	floor_snap_length = 0.0 if velocity.y > 0.1 else 0.18
 	move_and_slide()
 
 	var hspd := Vector2(velocity.x, velocity.z).length()
-	if hspd > 3.9:
+	if not is_on_floor() and velocity.y > 0.8:
+		_play_anim("Run", 0.65)
+	elif hspd > 3.9:
 		_play_anim("Run", hspd / 5.4)
 		_bob_t += delta * 11.5
 		if is_on_floor(): GameState.play_footstep(_get_surface(), true)

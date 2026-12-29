@@ -452,7 +452,10 @@ func _build_lights() -> void:
 
 	var bulb_mat := StandardMaterial3D.new()
 	bulb_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	bulb_mat.albedo_color = Color(1.0, 0.95, 0.82)
+	bulb_mat.albedo_color = Color(1.0, 0.96, 0.84)
+	bulb_mat.emission_enabled = true
+	bulb_mat.emission = Color(1.0, 0.94, 0.78)
+	bulb_mat.emission_energy_multiplier = 3.2
 
 	var xs: Array[float] = []
 	if vehicle_id == "bike":
@@ -488,6 +491,9 @@ func _build_lights() -> void:
 	var br_mat := StandardMaterial3D.new()
 	br_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	br_mat.albedo_color = Color(1.0, 0.10, 0.08)
+	br_mat.emission_enabled = true
+	br_mat.emission = Color(1.0, 0.08, 0.06)
+	br_mat.emission_energy_multiplier = 2.8
 	var by := clampf(_bounds_sz.y * 0.48, 0.62, 1.25)
 	for bx: float in xs:
 		var bl := MeshInstance3D.new()
@@ -500,10 +506,12 @@ func _build_lights() -> void:
 		add_child(bl)
 		_brake_bars.append(bl)
 
-	# Amber turn indicators for smart AI traffic
 	var am_mat := StandardMaterial3D.new()
 	am_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	am_mat.albedo_color = Color(1.0, 0.68, 0.12)
+	am_mat.emission_enabled = true
+	am_mat.emission = Color(1.0, 0.62, 0.10)
+	am_mat.emission_energy_multiplier = 2.2
 	var am := BoxMesh.new()
 	am.size = Vector3(0.14, 0.09, 0.05)
 	am.material = am_mat
@@ -663,35 +671,9 @@ func _deform_at_world_point(wpos: Vector3, impact_dir: Vector3, strength: float)
 			if changed:
 				mi.mesh = new_am
 
-	# Spawn flying painted debris shards!
-	if GameState.world_root:
-		var shard_mat := StandardMaterial3D.new()
-		shard_mat.albedo_color = paint_tint
-		shard_mat.roughness = 0.28
-		shard_mat.metallic = 0.65
-		for _i in range(4):
-			var rb := RigidBody3D.new()
-			rb.mass = 0.8
-			rb.collision_layer = 8
-			rb.collision_mask = 1
-			var cs := CollisionShape3D.new()
-			var bs := BoxShape3D.new()
-			bs.size = Vector3(randf_range(0.12, 0.28), 0.04, randf_range(0.14, 0.34))
-			cs.shape = bs
-			rb.add_child(cs)
-			var smi := MeshInstance3D.new()
-			var bm := BoxMesh.new()
-			bm.size = bs.size
-			bm.material = shard_mat
-			smi.mesh = bm
-			rb.add_child(smi)
-			GameState.world_root.add_child(rb)
-			rb.global_position = wpos + Vector3(randf_range(-0.3, 0.3), randf_range(0.1, 0.4), randf_range(-0.3, 0.3))
-			rb.linear_velocity = Vector3(randf_range(-4.5, 4.5), randf_range(2.8, 5.8), randf_range(-4.5, 4.5))
-			rb.angular_velocity = Vector3(randf_range(-9, 9), randf_range(-9, 9), randf_range(-9, 9))
-			get_tree().create_timer(6.0).timeout.connect(func() -> void:
-				if is_instance_valid(rb): rb.queue_free()
-			)
+	# Zero-allocation pooled flying painted debris shards!
+	if GameState.pool_manager and GameState.pool_manager.has_method("spawn_debris_burst"):
+		GameState.pool_manager.spawn_debris_burst(wpos, paint_tint, 4)
 
 
 func _on_body_entered(body: Node) -> void:

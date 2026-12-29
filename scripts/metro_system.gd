@@ -269,7 +269,10 @@ func _build_stations() -> void:
 			ramp.add_child(rmi)
 			root.add_child(ramp)
 
-			# Glowing LED arrival board suspended above platform edge
+			# Glowing HDR LED arrival board suspended above platform edge
+			board_mat.emission_enabled = true
+			board_mat.emission = Color(0.14, 0.88, 1.0)
+			board_mat.emission_energy_multiplier = 2.6
 			var sign_mi := MeshInstance3D.new()
 			var q := BoxMesh.new()
 			q.size = Vector3(2.8, 0.42, 0.14)
@@ -277,6 +280,19 @@ func _build_stations() -> void:
 			sign_mi.mesh = q
 			sign_mi.position = Vector3(sx * 0.62, DECK_Y + 3.2, -3.0)
 			root.add_child(sign_mi)
+
+			# Solid colliders for station concrete support pylons (zero pass-through!)
+			for pz: float in [-8.0, 0.0, 8.0]:
+				var py_sb := StaticBody3D.new()
+				py_sb.position = Vector3(sx * 1.05, DECK_Y * 0.5, pz)
+				py_sb.collision_layer = 1
+				var py_c := CollisionShape3D.new()
+				var py_sh := CylinderShape3D.new()
+				py_sh.radius = 0.85
+				py_sh.height = DECK_Y
+				py_c.shape = py_sh
+				py_sb.add_child(py_c)
+				root.add_child(py_sb)
 
 			# Station lighting for crisp night atmosphere
 			var ol := OmniLight3D.new()
@@ -292,6 +308,15 @@ func _build_stations() -> void:
 				var tv := tvm_ps.instantiate() as Node3D
 				tv.position = Vector3(sx * 1.15, 0.12, 11.5)
 				root.add_child(tv)
+				var tv_sb := StaticBody3D.new()
+				tv_sb.position = tv.position + Vector3(0, 1.0, 0)
+				tv_sb.collision_layer = 1
+				var tv_c := CollisionShape3D.new()
+				var tv_b := BoxShape3D.new()
+				tv_b.size = Vector3(1.0, 2.0, 1.05)
+				tv_c.shape = tv_b
+				tv_sb.add_child(tv_c)
+				root.add_child(tv_sb)
 
 
 func _build_train() -> void:
