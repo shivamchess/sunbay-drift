@@ -47,9 +47,22 @@ var _spatial_siren: AudioStreamPlayer3D
 var _smoke_fx: CPUParticles3D
 var _tire_smoke_l: CPUParticles3D
 var _tire_smoke_r: CPUParticles3D
+var _exhaust_fx: CPUParticles3D
 var _headlights: Array[SpotLight3D] = []
+var _hl_cones: Array[MeshInstance3D] = []
 var _head_bulbs: Array[MeshInstance3D] = []
 var _brake_bars: Array[MeshInstance3D] = []
+var _under_neon: MeshInstance3D
+var _under_light: OmniLight3D
+var _cc_wheel_rest_y: Array[float] = []
+var _susp_pitch: float = 0.0
+var _susp_pitch_v: float = 0.0
+var _susp_roll: float = 0.0
+var _susp_roll_v: float = 0.0
+var _susp_heave: float = 0.0
+var _susp_heave_v: float = 0.0
+var _prev_fwd_spd: float = 0.0
+var _prev_lat_spd: float = 0.0
 var _blinker_l: MeshInstance3D
 var _blinker_r: MeshInstance3D
 var _police_bar_r: MeshInstance3D
@@ -175,10 +188,12 @@ func _build_chassis_and_wheels() -> void:
 		_collect_deformable_meshes(_model_root)
 
 		if _is_concept:
+			_cc_wheel_rest_y.clear()
 			for wn in ["WheelFrontL", "WheelFrontR", "WheelRearL", "WheelRearR"]:
 				var wnode := _find_node(_model_root, wn)
 				if wnode:
 					_cc_wheels.append(wnode)
+					_cc_wheel_rest_y.append(wnode.position.y)
 			var stw := _find_node(_model_root, "InteriorSteeringWheel01")
 			if stw:
 				_steering_wheel = stw
@@ -192,8 +207,11 @@ func _build_chassis_and_wheels() -> void:
 		w_z_f = 0.74
 		w_z_b = -0.74
 
-	var rest_len := 0.14
-	var w_y := _wheel_rad + rest_len * 0.55
+	var rest_len := 0.24 if vehicle_id != "bike" else 0.20
+	var w_y := _wheel_rad + rest_len * 0.48
+	var stiff := 38.0 if vehicle_id in ["race", "concept"] else (32.0 if vehicle_id in ["sports", "police"] else (26.0 if vehicle_id == "suv" else 44.0))
+	var max_f := 11500.0 if not vehicle_id in ["truck", "bus"] else 28000.0
+	var roll_inf := 0.22 if vehicle_id in ["race", "concept"] else (0.34 if vehicle_id in ["sports", "police"] else 0.44)
 	var specs := [
 		["wheel-front-left", Vector3(w_x, w_y, w_z_f), true],
 		["wheel-front-right", Vector3(-w_x, w_y, w_z_f), true],
@@ -208,12 +226,12 @@ func _build_chassis_and_wheels() -> void:
 		vw.use_as_traction = true
 		vw.wheel_radius = _wheel_rad
 		vw.wheel_rest_length = rest_len
-		vw.suspension_stiffness = 44.0 if not vehicle_id in ["truck", "bus"] else 58.0
-		vw.suspension_max_force = 11500.0 if not vehicle_id in ["truck", "bus"] else 28000.0
-		vw.damping_compression = 0.92
-		vw.damping_relaxation = 1.15
+		vw.suspension_stiffness = stiff
+		vw.suspension_max_force = max_f
+		vw.damping_compression = 0.85
+		vw.damping_relaxation = 1.25
 		vw.wheel_friction_slip = 3.7 if vehicle_id in ["race", "concept"] else 3.2
-		vw.wheel_roll_influence = 0.08
+		vw.wheel_roll_influence = roll_inf
 		add_child(vw)
 		_wheels.append(vw)
 
@@ -311,16 +329,18 @@ func _build_seated_driver() -> void:
 	if not ps:
 		return
 	_driver_mesh = ps.instantiate() as Node3D
-	_driver_mesh.scale = Vector3.ONE * (0.86 if vehicle_id != "bike" else 0.94)
+	var sc := 0.72 if _is_concept else (0.76 if vehicle_id in ["race", "sports", "police"] else (0.90 if vehicle_id == "bike" else 0.80))
+	_driver_mesh.scale = Vector3.ONE * sc
 	if vehicle_id == "bike":
-		_driver_mesh.position = Vector3(0.0, 0.35, -0.22)
+		_driver_mesh.position = Vector3(0.0, 0.34, -0.22)
 		_driver_mesh.rotation_degrees = Vector3(24.0, 0.0, 0.0)
 	elif _is_concept:
-		_driver_mesh.position = Vector3(-0.36, 0.16, 0.25)
+		# CarConcept left-hand drive (+X local matches DoorLPivot at +1.06!)
+		_driver_mesh.position = Vector3(0.34, 0.14, 0.05)
 	elif vehicle_id == "bus":
-		_driver_mesh.position = Vector3(0.62, 0.85, _bounds_sz.z * 0.36)
+		_driver_mesh.position = Vector3(0.62, 0.82, _bounds_sz.z * 0.34)
 	else:
-		_driver_mesh.position = Vector3(-0.34, 0.28, 0.10)
+		_driver_mesh.position = Vector3(0.34, 0.18, 0.08)
 	_driver_mesh.visible = (is_traffic or is_police or is_driven)
 
 	var role_name := "police" if is_police else ("commuter" if is_traffic else "player")
@@ -328,9 +348,73 @@ func _build_seated_driver() -> void:
 	var tex: Texture2D = load(tpath) if ResourceLoader.exists(tpath) else null
 	_tint_driver(_driver_mesh, tex)
 	var ap := _find_anim(_driver_mesh)
-	if ap and ap.has_animation("Idle"):
-		ap.play("Idle")
+	if ap:
+		if vehicle_id == "bike" and ap.has_animation("Idle"):
+			ap.play("Idle")
+		else:
+			ap.stop()
 	add_child(_driver_mesh)
+
+	if vehicle_id != "bike":
+		_pose_seated_driver(_driver_mesh)
+	else:
+		_driver_mesh.set_meta("is_seated", false)
+
+
+func _find_skel(n: Node) -> Skeleton3D:
+	if n is Skeleton3D: return n
+	for c in n.get_children():
+		var r := _find_skel(c)
+		if r: return r
+	return null
+
+
+func _pose_seated_driver(root: Node3D) -> void:
+	# Bend Mixamo skeleton into a true seated posture & clamp head safely under the cabin roof!
+	var skel := _find_skel(root)
+	if not skel:
+		return
+	var poses := {
+		"Hips": Vector3(0.0, 0.0, 0.0),
+		"Spine": Vector3(-0.14, 0.0, 0.0),
+		"LeftUpLeg": Vector3(-1.38, 0.0, 0.08),
+		"RightUpLeg": Vector3(-1.38, 0.0, -0.08),
+		"LeftLeg": Vector3(1.32, 0.0, 0.0),
+		"RightLeg": Vector3(1.32, 0.0, 0.0),
+		"LeftArm": Vector3(-0.85, 0.0, 0.25),
+		"RightArm": Vector3(-0.85, 0.0, -0.25),
+		"LeftForeArm": Vector3(-0.42, 0.0, 0.0),
+		"RightForeArm": Vector3(-0.42, 0.0, 0.0),
+	}
+	var head_idx := -1
+	var hips_idx := -1
+	for i in range(skel.get_bone_count()):
+		var bname := skel.get_bone_name(i)
+		if "HeadTop_End" in bname:
+			head_idx = i
+		elif head_idx == -1 and bname.ends_with("Head"):
+			head_idx = i
+		if bname.ends_with("Hips"):
+			hips_idx = i
+		for key in poses.keys():
+			if bname.ends_with(key):
+				var euler: Vector3 = poses[key]
+				if key == "Hips":
+					var rest_p := skel.get_bone_rest(i).origin
+					skel.set_bone_pose_position(i, rest_p - Vector3(0.0, 0.36, 0.0))
+				var q := skel.get_bone_rest(i).basis.get_rotation_quaternion() * Quaternion.from_euler(euler)
+				skel.set_bone_pose_rotation(i, q)
+				break
+
+	# Safety clamp: guarantee driver's head top sits well INSIDE the roof line of ANY car!
+	if head_idx >= 0 and hips_idx >= 0:
+		var head_local := skel.get_bone_global_pose(head_idx).origin
+		var head_car_y := root.position.y + (skel.to_global(head_local).y - global_position.y)
+		var max_head_y := 0.96 if _is_concept else (_bounds_sz.y * (0.72 if vehicle_id in ["race", "sports", "police"] else 0.78))
+		if head_car_y > max_head_y:
+			root.position.y -= (head_car_y - max_head_y)
+	else:
+		root.position.y = 0.04 if _is_concept else 0.10
 
 
 func _tint_driver(node: Node, tex: Texture2D) -> void:
@@ -343,7 +427,7 @@ func _tint_driver(node: Node, tex: Texture2D) -> void:
 					var dup := m.duplicate() as StandardMaterial3D
 					if tex and "vanguard" in m.resource_name.to_lower():
 						dup.albedo_texture = tex
-					dup.roughness = 0.78
+					dup.roughness = 0.80
 					mi.set_surface_override_material(i, dup)
 	for c in node.get_children():
 		_tint_driver(c, tex)
@@ -375,21 +459,26 @@ func _enhance_hd_materials(node: Node) -> void:
 					dup.cull_mode = BaseMaterial3D.CULL_BACK
 					if _is_concept:
 						if "tire" in mname or "floormat" in mname or "carpet" in mname:
-							dup.roughness = 0.88
+							dup.roughness = 0.92
 							dup.metallic = 0.0
 						elif "glass" in mname:
-							dup.roughness = 0.05
-							dup.metallic = 0.22
+							dup.roughness = 0.04
+							dup.metallic = 0.28
 							dup.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-							dup.albedo_color.a = 0.36
+							dup.albedo_color.a = 0.34
 						elif "chrome" in mname or "disc" in mname or "mirror" in mname:
-							dup.roughness = 0.14
+							dup.roughness = 0.12
 							dup.metallic = 0.96
 					else:
-						if not vehicle_id in ["bike", "truck", "bus"] and not ("ambulance" in model_slug):
+						# Sharper automotive clearcoat & less plastic glare on all Mint 3D cars
+						if not vehicle_id in ["truck", "bus"] and not ("ambulance" in model_slug):
 							dup.clearcoat_enabled = true
-							dup.clearcoat = 0.78
-							dup.clearcoat_roughness = 0.10
+							dup.clearcoat = 0.92
+							dup.clearcoat_roughness = 0.045
+							dup.metallic = maxf(dup.metallic, 0.28)
+							dup.roughness = clampf(dup.roughness, 0.18, 0.56)
+						else:
+							dup.roughness = clampf(dup.roughness, 0.36, 0.78)
 					mi.set_surface_override_material(si, dup)
 	for c in node.get_children():
 		_enhance_hd_materials(c)
@@ -411,7 +500,7 @@ func _build_cameras_and_cockpit() -> void:
 	fp_cam.far = 460.0
 	var roof_y := _bounds_sz.y
 	if _is_concept:
-		fp_cam.position = Vector3(-0.36, 1.17, 0.34)
+		fp_cam.position = Vector3(0.34, 0.94, 0.22)
 	elif vehicle_id == "bike":
 		fp_cam.position = Vector3(0.0, roof_y + 0.18, -0.05)
 	elif vehicle_id in ["truck", "bus"]:
@@ -455,7 +544,15 @@ func _build_lights() -> void:
 	bulb_mat.albedo_color = Color(1.0, 0.96, 0.84)
 	bulb_mat.emission_enabled = true
 	bulb_mat.emission = Color(1.0, 0.94, 0.78)
-	bulb_mat.emission_energy_multiplier = 3.2
+	bulb_mat.emission_energy_multiplier = 4.2
+
+	var cone_mat := StandardMaterial3D.new()
+	cone_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cone_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	cone_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	cone_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	cone_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	cone_mat.albedo_color = Color(1.0, 0.92, 0.72, 0.055)
 
 	var xs: Array[float] = []
 	if vehicle_id == "bike":
@@ -475,17 +572,56 @@ func _build_lights() -> void:
 		add_child(bulb)
 		_head_bulbs.append(bulb)
 
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.12; cm.bottom_radius = 1.45; cm.height = 9.0
+		cm.cap_top = false; cm.cap_bottom = false; cm.radial_segments = 12; cm.material = cone_mat
+		var cone := MeshInstance3D.new()
+		cone.mesh = cm
+		cone.position = Vector3(hx, ly - 0.32, z_f + 4.4)
+		cone.rotation_degrees = Vector3(-94.0, 0.0, 0.0)
+		cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		cone.visible = false
+		add_child(cone)
+		_hl_cones.append(cone)
+
 	var spot := SpotLight3D.new()
 	spot.position = Vector3(0, ly + 0.15, z_f + 0.08)
 	spot.rotation_degrees = Vector3(-7.0, 180.0, 0.0)
 	spot.light_color = Color(1.0, 0.93, 0.78)
-	spot.light_energy = 7.5
-	spot.spot_range = 38.0
-	spot.spot_angle = 36.0
+	spot.light_energy = 8.5
+	spot.spot_range = 42.0
+	spot.spot_angle = 38.0
 	spot.shadow_enabled = false
 	spot.visible = false
 	add_child(spot)
 	_headlights.append(spot)
+
+	# Hero car HDR underbody neon glow kit (reflects off wet puddles at dusk/night!)
+	if vehicle_id in ["concept", "race"]:
+		var ncol := Color(0.14, 0.90, 1.0) if vehicle_id == "concept" else Color(1.0, 0.36, 0.12)
+		var nm := StandardMaterial3D.new()
+		nm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		nm.albedo_color = ncol
+		nm.emission_enabled = true
+		nm.emission = ncol
+		nm.emission_energy_multiplier = 4.5
+		var nb := BoxMesh.new()
+		nb.size = Vector3(_bounds_sz.x * 0.56, 0.035, _bounds_sz.z * 0.62)
+		nb.material = nm
+		_under_neon = MeshInstance3D.new()
+		_under_neon.mesh = nb
+		_under_neon.position = Vector3(0, 0.18, 0.0)
+		_under_neon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_under_neon.visible = false
+		add_child(_under_neon)
+
+		_under_light = OmniLight3D.new()
+		_under_light.light_color = ncol
+		_under_light.light_energy = 4.8
+		_under_light.omni_range = 7.5
+		_under_light.position = Vector3(0, 0.28, 0.0)
+		_under_light.visible = false
+		add_child(_under_light)
 
 	var z_b := -_bounds_sz.z * 0.49
 	var br_mat := StandardMaterial3D.new()
@@ -493,7 +629,7 @@ func _build_lights() -> void:
 	br_mat.albedo_color = Color(1.0, 0.10, 0.08)
 	br_mat.emission_enabled = true
 	br_mat.emission = Color(1.0, 0.08, 0.06)
-	br_mat.emission_energy_multiplier = 2.8
+	br_mat.emission_energy_multiplier = 3.6
 	var by := clampf(_bounds_sz.y * 0.48, 0.62, 1.25)
 	for bx: float in xs:
 		var bl := MeshInstance3D.new()
@@ -511,7 +647,7 @@ func _build_lights() -> void:
 	am_mat.albedo_color = Color(1.0, 0.68, 0.12)
 	am_mat.emission_enabled = true
 	am_mat.emission = Color(1.0, 0.62, 0.10)
-	am_mat.emission_energy_multiplier = 2.2
+	am_mat.emission_energy_multiplier = 2.6
 	var am := BoxMesh.new()
 	am.size = Vector3(0.14, 0.09, 0.05)
 	am.material = am_mat
@@ -544,15 +680,22 @@ func _build_fx_and_audio() -> void:
 			_spatial_siren.volume_db = -5.0
 		add_child(_spatial_siren)
 
-	_smoke_fx = _make_smoke_emitter(Vector3(0, _bounds_sz.y * 0.65, _bounds_sz.z * 0.34), 16, Color(0.24, 0.25, 0.28, 0.56), 0.78)
+	_smoke_fx = _make_smoke_emitter(Vector3(0, _bounds_sz.y * 0.65, _bounds_sz.z * 0.34), 18, Color(0.24, 0.25, 0.28, 0.60), 0.85)
 	add_child(_smoke_fx)
 
 	var ts_x := _bounds_sz.x * 0.40 if vehicle_id != "bike" else 0.0
 	var ts_z := -_bounds_sz.z * 0.30
-	_tire_smoke_l = _make_smoke_emitter(Vector3(ts_x, 0.16, ts_z), 16, Color(0.90, 0.90, 0.92, 0.48), 0.68)
-	_tire_smoke_r = _make_smoke_emitter(Vector3(-ts_x, 0.16, ts_z), 16, Color(0.90, 0.90, 0.92, 0.48), 0.68)
+	_tire_smoke_l = _make_smoke_emitter(Vector3(ts_x, 0.16, ts_z), 18, Color(0.90, 0.90, 0.92, 0.52), 0.72)
+	_tire_smoke_r = _make_smoke_emitter(Vector3(-ts_x, 0.16, ts_z), 18, Color(0.90, 0.90, 0.92, 0.52), 0.72)
 	add_child(_tire_smoke_l)
 	add_child(_tire_smoke_r)
+
+	_exhaust_fx = _make_smoke_emitter(Vector3(ts_x * 0.65, 0.24, -_bounds_sz.z * 0.49), 10, Color(0.72, 0.74, 0.78, 0.30), 0.42)
+	_exhaust_fx.lifetime = 0.55
+	_exhaust_fx.direction = Vector3(0, 0.15, -1.0)
+	_exhaust_fx.initial_velocity_min = 1.6
+	_exhaust_fx.initial_velocity_max = 3.2
+	add_child(_exhaust_fx)
 
 
 func _make_smoke_emitter(pos: Vector3, amt: int, col: Color, sz: float) -> CPUParticles3D:
@@ -830,12 +973,21 @@ func _physics_process(delta: float) -> void:
 	if _hood_pivot:
 		_hood_pivot.rotation_degrees.x = lerpf(_hood_pivot.rotation_degrees.x, -_hood_pop * 26.0, 5.0 * delta)
 
-	# Automatic headlights at dusk/night
+	# Automatic headlights, volumetric beam cones & hero underbody neon at dusk/night
 	var night := GameState.is_night
+	var hl_on := night and (is_driven or is_traffic or is_police)
 	for hl in _headlights:
-		hl.visible = night and (is_driven or is_traffic or is_police)
+		hl.visible = hl_on
+	for hc in _hl_cones:
+		hc.visible = hl_on and not (is_driven and first_person)
 	for hb in _head_bulbs:
 		hb.visible = night and not (is_driven and first_person)
+	if _under_neon:
+		_under_neon.visible = night
+	if _under_light:
+		_under_light.visible = night
+	if _exhaust_fx:
+		_exhaust_fx.emitting = (is_driven and speed_kmh < 130.0) or (is_traffic and speed_kmh > 6.0)
 
 	# Keep out of deep ocean bay / expanded outer ring
 	if global_position.z < -104.5 and global_position.y < 1.2:
@@ -864,14 +1016,50 @@ func _physics_process(delta: float) -> void:
 				GameState.stats_changed.emit()
 	_prev_vel = vel
 
-	# Animate CarConcept wheels (spin + steer)
+	# Dynamic Spring-Damper Chassis Suspension Physics (squat on gas, dive on brake, roll in turns, heave on bumps!)
+	var fwd_spd := vel.dot(global_transform.basis.z)
+	var lat_spd := vel.dot(global_transform.basis.x)
+	var d_safe := maxf(delta, 0.008)
+	var long_acc := clampf((fwd_spd - _prev_fwd_spd) / d_safe, -22.0, 22.0)
+	var lat_acc := clampf((lat_spd - _prev_lat_spd) / d_safe, -22.0, 22.0)
+	_prev_fwd_spd = fwd_spd
+	_prev_lat_spd = lat_spd
+
+	var k_p := 52.0
+	var c_p := 9.2
+	var target_pitch := clampf(-long_acc * 0.0038, -0.075, 0.075)
+	_susp_pitch_v += (target_pitch - _susp_pitch) * k_p * delta - _susp_pitch_v * c_p * delta
+	_susp_pitch = clampf(_susp_pitch + _susp_pitch_v * delta, -0.09, 0.09)
+
+	var target_roll := clampf(lat_acc * 0.0044, -0.095, 0.095)
+	_susp_roll_v += (target_roll - _susp_roll) * k_p * delta - _susp_roll_v * c_p * delta
+	_susp_roll = clampf(_susp_roll + _susp_roll_v * delta, -0.12, 0.12)
+
+	var contact_sum := 0.0
+	for vw in _wheels:
+		if vw.is_in_contact():
+			contact_sum += 1.0
+	var road_bump := sin(global_position.x * 1.4 + global_position.z * 1.1) * clampf(speed_kmh / 120.0, 0.0, 1.0) * 0.014
+	var target_heave := road_bump - (1.0 - contact_sum * 0.25) * 0.035
+	_susp_heave_v += (target_heave - _susp_heave) * 68.0 * delta - _susp_heave_v * 11.5 * delta
+	_susp_heave = clampf(_susp_heave + _susp_heave_v * delta, -0.08, 0.08)
+
+	if _visual_root and vehicle_id != "bike":
+		_visual_root.position.y = _susp_heave
+		_visual_root.rotation.x = _susp_pitch
+		_visual_root.rotation.z = _susp_roll
+
+	# Animate CarConcept wheels (spin + steer + live suspension travel!)
 	if not _cc_wheels.is_empty():
-		var fwd_v := vel.dot(global_transform.basis.z)
-		_cc_wheel_spin += (fwd_v / maxf(_wheel_rad, 0.2)) * delta
+		_cc_wheel_spin += (fwd_spd / maxf(_wheel_rad, 0.2)) * delta
 		for i in range(_cc_wheels.size()):
 			var wn := _cc_wheels[i]
 			if is_instance_valid(wn):
 				wn.rotation = Vector3(_cc_wheel_spin, steering if i < 2 else 0.0, 0.0)
+				if i < _cc_wheel_rest_y.size():
+					var w_sign := 1.0 if i < 2 else -1.0
+					var s_sign := 1.0 if (i % 2 == 0) else -1.0
+					wn.position.y = _cc_wheel_rest_y[i] - _susp_heave + w_sign * _susp_pitch * 0.65 - s_sign * _susp_roll * 0.55
 
 	# Police flashing strobes + spatial siren
 	if is_police:

@@ -17,7 +17,7 @@ env:
   GODOT_TEMPLATE_DIR: "4.8.stable"
   EXPORT_NAME: "Android"
   APK_PATH: "build/sunbay_drift.apk"
-  RELEASE_TAG: "v3.1.0"
+  RELEASE_TAG: "v3.2.0"
 
 jobs:
   build-android:

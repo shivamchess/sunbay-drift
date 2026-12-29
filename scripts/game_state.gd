@@ -64,6 +64,7 @@ var world_root: Node3D = null
 var ballistics: Node3D = null
 var pool_manager: Node3D = null
 var planar_refl: Node3D = null
+var fx_atmosphere: Node3D = null
 var metro_system: Node3D = null
 var grass_field: Node3D = null
 var sun_light: DirectionalLight3D = null
@@ -133,6 +134,7 @@ func reset_refs() -> void:
 	ballistics = null
 	pool_manager = null
 	planar_refl = null
+	fx_atmosphere = null
 	metro_system = null
 	grass_field = null
 	sun_light = null
@@ -314,9 +316,12 @@ func _apply_graphics() -> void:
 				vp.msaa_3d = Viewport.MSAA_4X
 	if sun_light:
 		sun_light.shadow_enabled = true
-		sun_light.directional_shadow_max_distance = 100.0 if quality == 0 else (155.0 if quality == 1 else 210.0)
+		sun_light.directional_shadow_max_distance = 100.0 if quality == 0 else (165.0 if quality == 1 else 220.0)
+		sun_light.shadow_blur = 1.6 if quality == 0 else (2.4 if quality == 1 else 2.8)
 	if planar_refl and planar_refl.has_method("set_enabled"):
 		planar_refl.set_enabled(quality >= 1)
+	if fx_atmosphere and fx_atmosphere.has_method("set_quality"):
+		fx_atmosphere.set_quality(quality)
 
 
 func play_sfx(path: String, volume_db: float = -4.0, pitch: float = 1.0) -> void:

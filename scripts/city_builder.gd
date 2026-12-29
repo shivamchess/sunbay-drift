@@ -7,6 +7,7 @@ var pool_manager: PoolManager
 var imposters: ImposterSystem
 var proc_gen: ProceduralCityGen
 var planar_refl: PlanarReflection
+var fx_atmosphere: FXAtmosphere
 var metro: MetroSystem
 var grass_field: GrassField
 
@@ -21,6 +22,7 @@ var _active_lut_key: String = ""
 var _sun: DirectionalLight3D
 var _water_mat: ShaderMaterial
 var _road_mat: ShaderMaterial
+var _detail_mats: Array[ShaderMaterial] = []
 var _yachts: Array[Node3D] = []
 var _hdris: Dictionary = {}
 var _active_hdri_key: String = ""
@@ -74,6 +76,12 @@ func _ready() -> void:
 
 	proc_gen = ProceduralCityGen.new()
 	add_child(proc_gen)
+
+	fx_atmosphere = FXAtmosphere.new()
+	add_child(fx_atmosphere)
+	fx_atmosphere.setup_all()
+	fx_atmosphere.set_quality(GameState.quality)
+	GameState.fx_atmosphere = fx_atmosphere
 
 	_setup_sun_and_sky()
 	_build_ground_roads_curbs_and_beach()
@@ -188,6 +196,41 @@ func _find_base_pole_offset(root: Node3D) -> Vector3:
 	return Vector3.ZERO
 
 
+func _apply_building_detail_shader(root: Node3D, slug: String) -> void:
+	for skip_kw: String in ["palm", "bush", "hedge", "fern", "umbrella", "yacht", "lamp", "light", "hydrant", "sign", "billboard", "traffic"]:
+		if skip_kw in slug:
+			return
+	var is_glass_tower := ("glass-office" in slug or "modern-office-skyscraper" in slug)
+	var sh := load("res://assets/shaders/building_pbr_detail.gdshader") as Shader
+	if not sh:
+		return
+	var stack: Array[Node] = [root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			if mi.mesh:
+				for si in range(mi.mesh.get_surface_count()):
+					var m := mi.mesh.surface_get_material(si)
+					if m is StandardMaterial3D:
+						var sm := ShaderMaterial.new()
+						sm.shader = sh
+						sm.set_shader_parameter("has_albedo", m.albedo_texture != null)
+						if m.albedo_texture: sm.set_shader_parameter("albedo_tex", m.albedo_texture)
+						sm.set_shader_parameter("has_normal", m.normal_texture != null)
+						if m.normal_texture: sm.set_shader_parameter("normal_tex", m.normal_texture)
+						sm.set_shader_parameter("has_mr", m.roughness_texture != null)
+						if m.roughness_texture: sm.set_shader_parameter("mr_tex", m.roughness_texture)
+						sm.set_shader_parameter("tint", m.albedo_color)
+						sm.set_shader_parameter("glass_mode", 1.0 if is_glass_tower else 0.0)
+						sm.set_shader_parameter("wetness", 0.28)
+						sm.set_shader_parameter("night_factor", 1.0 if GameState.is_night else 0.0)
+						mi.set_surface_override_material(si, sm)
+						_detail_mats.append(sm)
+		for c in n.get_children():
+			stack.append(c)
+
+
 func _spawn_hd(slug: String, pos: Vector3, rot_y: float = 0.0, add_col := false, add_to_minimap := false, col_inset: float = 0.92, cyl_col := false, max_vis: float = 0.0, grp: String = "") -> Node3D:
 	var path := "res://assets/models/hd/%s.glb" % slug
 	var ps := load(path) as PackedScene
@@ -199,6 +242,7 @@ func _spawn_hd(slug: String, pos: Vector3, rot_y: float = 0.0, add_col := false,
 	if max_vis > 0.0:
 		_apply_vis_range(inst, max_vis)
 	add_child(inst)
+	_apply_building_detail_shader(inst, slug)
 
 	if add_col or add_to_minimap:
 		var sz := GameState.get_asset_size(slug, Vector3(12, 18, 12))
@@ -239,6 +283,23 @@ func _spawn_hd(slug: String, pos: Vector3, rot_y: float = 0.0, add_col := false,
 			occ.position = pos + Vector3(0, sz.y * 0.43, 0)
 			occ.rotation_degrees = Vector3(0, rot_y, 0)
 			add_child(occ)
+
+		# Soft ground-contact Ambient Occlusion pad beneath buildings (anchors walls to concrete!)
+		if add_to_minimap and not ("stilt" in slug):
+			var ao_mat := StandardMaterial3D.new()
+			ao_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			ao_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			ao_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+			ao_mat.albedo_color = Color(0.02, 0.03, 0.05, 0.28)
+			var ao_pm := PlaneMesh.new()
+			ao_pm.size = Vector2(sz.x * 1.14, sz.z * 1.14)
+			ao_pm.material = ao_mat
+			var ao_mi := MeshInstance3D.new()
+			ao_mi.mesh = ao_pm
+			ao_mi.position = pos + Vector3(0.0, 0.03, 0.0)
+			ao_mi.rotation_degrees = Vector3(0, rot_y, 0)
+			ao_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(ao_mi)
 
 		if add_to_minimap:
 			GameState.building_rects.append(Rect2(pos.x - w_aabb * 0.45, pos.z - d_aabb * 0.45, w_aabb * 0.9, d_aabb * 0.9))
@@ -299,9 +360,10 @@ func _setup_sun_and_sky() -> void:
 	_lut_night = _make_color_lut(Color(0.82, 0.92, 1.14), Color(0.94, 0.98, 1.08), Color(1.08, 0.96, 0.84), 1.14)
 
 	var sky := Sky.new()
+	sky.radiance_size = Sky.RADIANCE_SIZE_512
 	_sky_mat = PanoramaSkyMaterial.new()
 	_sky_mat.panorama = _hdris["sunset"]
-	_sky_mat.energy_multiplier = 0.88
+	_sky_mat.energy_multiplier = 0.92
 	sky.sky_material = _sky_mat
 	_active_hdri_key = "sunset"
 
@@ -310,23 +372,40 @@ func _setup_sun_and_sky() -> void:
 	_env.sky = sky
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	_env.ambient_light_energy = 0.40
-	_env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	_env.tonemap_exposure = 0.88
+	_env.ambient_light_energy = 0.34
+	_env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	_env.tonemap_exposure = 0.82
+	_env.tonemap_white = 6.0
 	_env.glow_enabled = true
-	_env.glow_intensity = 0.48
-	_env.glow_bloom = 0.16
-	_env.glow_hdr_threshold = 0.90
+	_env.glow_intensity = 0.34
+	_env.glow_bloom = 0.06
+	_env.glow_hdr_threshold = 1.25
 	_env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	_env.adjustment_enabled = true
-	_env.adjustment_contrast = 1.06
-	_env.adjustment_saturation = 1.10
+	_env.adjustment_contrast = 1.08
+	_env.adjustment_saturation = 1.08
 	_env.adjustment_color_correction = _lut_sunset
 	_active_lut_key = "sunset"
 	_env.fog_enabled = true
 	_env.fog_light_color = Color(0.84, 0.66, 0.52)
 	_env.fog_density = 0.0012
+	_env.fog_aerial_perspective = 0.38
 	_env.fog_sky_affect = 0.18
+
+	# Forward+ desktop Vulkan only: real-time SSR, SSAO, SSIL, volumetric fog & SDFGI (ray-traced-style GI)
+	# Safely skipped on Android mobile Vulkan / gl_compatibility so zero warnings or crashes occur!
+	if RenderingServer.get_current_rendering_method() == "forward_plus":
+		_env.ssao_enabled = true
+		_env.ssao_radius = 1.4
+		_env.ssao_intensity = 1.8
+		_env.ssil_enabled = true
+		_env.ssr_enabled = true
+		_env.ssr_max_steps = 48
+		_env.volumetric_fog_enabled = true
+		_env.volumetric_fog_density = 0.008
+		_env.volumetric_fog_anisotropy = 0.62
+		if GameState.quality >= 2:
+			_env.sdfgi_enabled = true
 
 	var we := WorldEnvironment.new()
 	we.environment = _env
@@ -335,8 +414,11 @@ func _setup_sun_and_sky() -> void:
 	_sun = DirectionalLight3D.new()
 	_sun.shadow_enabled = true
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	_sun.directional_shadow_max_distance = 155.0
-	_sun.shadow_blur = 1.35
+	_sun.directional_shadow_blend_splits = true
+	_sun.directional_shadow_max_distance = 165.0
+	_sun.shadow_blur = 2.6
+	_sun.shadow_bias = 0.025
+	_sun.shadow_normal_bias = 1.6
 	add_child(_sun)
 	GameState.sun_light = _sun
 	_update_day_night_lighting()
@@ -352,6 +434,7 @@ func _update_day_night_lighting() -> void:
 
 	var day_t := clampf(elev * 2.1, 0.0, 1.0)
 	var sunset_t := clampf(1.0 - absf(elev - 0.16) / 0.30, 0.0, 1.0)
+	var nf := 1.0 if GameState.is_night else (sunset_t * 0.58)
 
 	var want_key := "night" if GameState.is_night else ("sunset" if sunset_t > 0.44 else "day")
 	if want_key != _active_hdri_key and _hdris.has(want_key) and _hdris[want_key]:
@@ -362,23 +445,28 @@ func _update_day_night_lighting() -> void:
 		_env.adjustment_color_correction = _lut_night if want_key == "night" else (_lut_sunset if want_key == "sunset" else _lut_day)
 
 	if proc_gen:
-		proc_gen.set_night_factor(1.0 if GameState.is_night else (sunset_t * 0.55))
+		proc_gen.set_night_factor(nf)
+	for dm in _detail_mats:
+		if is_instance_valid(dm):
+			dm.set_shader_parameter("night_factor", nf)
 
-	var sky_horizon := Color(0.05, 0.09, 0.18).lerp(Color(0.58, 0.72, 0.88), day_t).lerp(Color(0.95, 0.60, 0.36), sunset_t * 0.78)
-	var sky_zenith := Color(0.02, 0.04, 0.11).lerp(Color(0.14, 0.38, 0.72), day_t).lerp(Color(0.22, 0.30, 0.56), sunset_t * 0.62)
+	var sky_horizon := Color(0.03, 0.06, 0.13).lerp(Color(0.58, 0.72, 0.88), day_t).lerp(Color(0.95, 0.60, 0.36), sunset_t * 0.78)
+	var sky_zenith := Color(0.01, 0.02, 0.07).lerp(Color(0.14, 0.38, 0.72), day_t).lerp(Color(0.22, 0.30, 0.56), sunset_t * 0.62)
 
 	if elev > -0.04:
-		_sun.light_energy = lerpf(0.76, 1.24, day_t)
+		_sun.light_energy = lerpf(0.68, 0.96, day_t)
 		_sun.light_color = Color(1.0, 0.96, 0.88).lerp(Color(1.0, 0.70, 0.42), sunset_t * 0.68)
 		_sun.rotation_degrees = Vector3(-clampf(rad_to_deg(asin(clampf(elev, 0.12, 0.94))), 12.0, 70.0), rad_to_deg(atan2(-azim, -0.58)), 0.0)
-		_sky_mat.energy_multiplier = lerpf(0.86, 0.98, day_t)
-		_env.ambient_light_energy = lerpf(0.40, 0.50, day_t)
+		_sky_mat.energy_multiplier = lerpf(0.64, 0.74, day_t)
+		_env.ambient_light_energy = lerpf(0.28, 0.34, day_t)
+		_env.tonemap_exposure = lerpf(0.84, 0.78, day_t)
 	else:
-		_sun.light_energy = 0.74
-		_sun.light_color = Color(0.66, 0.78, 1.0)
+		_sun.light_energy = 0.16
+		_sun.light_color = Color(0.46, 0.62, 1.0)
 		_sun.rotation_degrees = Vector3(-36.0, 32.0, 0.0)
-		_sky_mat.energy_multiplier = 0.95
-		_env.ambient_light_energy = 0.48
+		_sky_mat.energy_multiplier = 0.26
+		_env.ambient_light_energy = 0.14
+		_env.tonemap_exposure = 0.74
 
 	_env.fog_light_color = sky_horizon
 	if _road_mat:
@@ -413,7 +501,8 @@ func _build_ground_roads_curbs_and_beach() -> void:
 	_road_mat.set_shader_parameter("albedo_tex", load("res://assets/textures/pbr/asphalt_color.jpg"))
 	_road_mat.set_shader_parameter("normal_tex", load("res://assets/textures/pbr/asphalt_normalgl.jpg"))
 	_road_mat.set_shader_parameter("rough_tex", load("res://assets/textures/pbr/asphalt_roughness.jpg"))
-	_road_mat.set_shader_parameter("puddle_amount", 0.16 if GameState.quality >= 1 else 0.0)
+	_road_mat.set_shader_parameter("puddle_amount", 0.28 if GameState.quality >= 1 else 0.0)
+	_road_mat.set_shader_parameter("rain_amount", 0.42 if GameState.quality >= 1 else 0.0)
 
 	# E-W avenues (dashed centerlines & crosswalks batched by ProceduralCityGen into 2 draw calls!)
 	for rz in ROAD_ZS:
@@ -477,7 +566,7 @@ func _build_realistic_bay_water() -> void:
 	planar_refl = PlanarReflection.new()
 	planar_refl.water_y = -0.46
 	add_child(planar_refl)
-	planar_refl.setup(_water_mat)
+	planar_refl.setup(_water_mat, [_road_mat])
 	planar_refl.set_enabled(GameState.quality >= 1)
 	GameState.planar_refl = planar_refl
 
@@ -677,7 +766,7 @@ func _build_streetlamps_and_signals() -> void:
 	lamp_bulb_mat.albedo_color = Color(1.0, 0.90, 0.68)
 	lamp_bulb_mat.emission_enabled = true
 	lamp_bulb_mat.emission = Color(1.0, 0.86, 0.56)
-	lamp_bulb_mat.emission_energy_multiplier = 3.5
+	lamp_bulb_mat.emission_energy_multiplier = 4.6
 
 	var placed_lights := 0
 	for rx in [-104.0, -39.5, -24.5, 24.5, 39.5, 104.0]:
@@ -695,6 +784,8 @@ func _build_streetlamps_and_signals() -> void:
 				omni.visible = GameState.is_night
 				add_child(omni)
 				GameState.street_lights.append(omni)
+				if fx_atmosphere:
+					fx_atmosphere.add_lamp_volumetric_cone(Vector3(rx + arm_dir * 1.6, 7.1, lz))
 				placed_lights += 1
 			var bm := MeshInstance3D.new()
 			var sm := BoxMesh.new(); sm.size = Vector3(0.45, 0.10, 0.22); sm.material = lamp_bulb_mat
@@ -762,7 +853,7 @@ func _spawn_vehicles_and_traffic() -> void:
 		["sports",  "SOLARIS GT",   "red-sports-car", Vector3(-44.0, 0.22, 49.5), 180.0, false, Color(0.84, 0.14, 0.12), false, "x", 1.0],
 		["sports",  "V8 MUSCLE",    "modern-muscle-car", Vector3(-68.0, 0.22, 49.5), 180.0, false, Color(0.32, 0.34, 0.36), false, "x", 1.0],
 		["bike",    "COAST R6",     "blue-sport-bike-motorcycle", Vector3(23.5, 0.22, -88.5), 90.0, false, Color(0.14, 0.44, 0.88), false, "x", 1.0],
-		["truck",   "CARGO TRUCK",  "white-box-truck", Vector3(-22.0, 0.22, 43.0), -90.0, false, Color(0.92, 0.92, 0.92), false, "x", 1.0],
+		["truck",   "CARGO TRUCK",  "white-box-truck", Vector3(-22.0, 0.22, 39.2), -90.0, false, Color(0.92, 0.92, 0.92), false, "x", 1.0],
 		["truck",   "DELIVERY VAN", "white-delivery-van", Vector3(44.0, 0.22, -30.0), 0.0, false, Color(0.90, 0.90, 0.88), false, "x", 1.0],
 
 		# Police HQ Parked Cruisers (REAL vehicles at the police station — no random foot cops!)
@@ -929,6 +1020,13 @@ func _setup_player_and_hud() -> void:
 
 func _process(delta: float) -> void:
 	_update_day_night_lighting()
+	if fx_atmosphere:
+		var cam := get_viewport().get_camera_3d()
+		var cpos := cam.global_position if cam else GameState.get_active_pos()
+		var h := GameState.time_of_day
+		var elev := sin((h - 6.0) / 12.0 * PI)
+		var st := clampf(1.0 - absf(elev - 0.16) / 0.30, 0.0, 1.0)
+		fx_atmosphere.update_atmosphere(cpos, 1.0 if GameState.is_night else (st * 0.58))
 
 	var t := Time.get_ticks_msec() * 0.001
 	for i in range(_yachts.size()):

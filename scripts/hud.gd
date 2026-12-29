@@ -59,11 +59,25 @@ var _mission_s: Label
 var _toast_lbl: Label
 var _toast_token: int = 0
 var _caller: String = "menu"
+var _blur_layer: CanvasLayer
+var _blur_mat: ShaderMaterial
 
 
 func _ready() -> void:
 	layer = 20
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_blur_layer = CanvasLayer.new()
+	_blur_layer.layer = 5
+	_blur_layer.visible = false
+	_blur_mat = ShaderMaterial.new()
+	_blur_mat.shader = load("res://assets/shaders/motion_blur.gdshader")
+	var blur_rect := ColorRect.new()
+	blur_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	blur_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	blur_rect.material = _blur_mat
+	_blur_layer.add_child(blur_rect)
+	add_child(_blur_layer)
+
 	_build_menu()
 	_build_hud()
 	_build_pause()
@@ -380,7 +394,7 @@ func _build_menu() -> void:
 	_menu_root.add_child(v)
 
 	var tag := Label.new()
-	tag.text = "COASTAL OPEN WORLD  •  V3.1 ULTRA"
+	tag.text = "COASTAL OPEN WORLD  •  V3.2 ULTRA"
 	_font(tag, "mono", 12, CYAN); v.add_child(tag)
 
 	var title := Label.new()
@@ -767,7 +781,7 @@ func _build_howto() -> void:
 	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 10); card.add_child(v)
 	var t := Label.new(); t.text = "CONTROLS & CREDITS"; _font(t, "disp", 32, WHITE); v.add_child(t)
 	var body := Label.new(); body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.text = "• ON FOOT: Left floating stick to walk/sprint (WASD+Shift), swipe right to aim, FIRE icon (LMB), JUMP chevron (Space), RELOAD arc (R), weapon pill (Q), CAM icon (V).\n• VEHICLES: Walk near any vehicle and tap ENTER (E) to swing the door open & drive. GAS/BRAKE pedals + DRIFT caliper icon leave skid marks; hard impacts dent chassis & pop hoods.\n• TECH (V3.1): Planar water reflections, HDR emissive bloom, procedural LUT color grading, PBR surface imperfections, CPU occlusion culling, MultiMesh batching, billboard imposters, object pooling & procedural coastal hills/skyline."
+	body.text = "• ON FOOT: Left floating stick to walk/sprint (WASD+Shift), swipe right to aim, FIRE icon (LMB), JUMP chevron (Space), RELOAD arc (R), weapon pill (Q), CAM icon (V).\n• VEHICLES: Walk near any vehicle and tap ENTER (E) to swing the door open & drive. GAS/BRAKE pedals + DRIFT caliper leave skid marks; live suspension squat/dive/roll, crush dents & popped hoods.\n• TECH (V3.2): ACES tone mapping, HDRI sky, planar water & wet puddle reflections, triplanar PBR grit/AO buildings, reflective curtain-wall glass, clearcoat paint, HDR neon bloom, volumetric lamp cones, rain/steam particles, speed motion blur & forward_plus SSR/SSAO/SDFGI."
 	_font(body, "body", 13, WHITE); v.add_child(body)
 	var ok := _big_btn("GOT IT", Vector2(180, 48), true)
 	ok.pressed.connect(func() -> void: _howto_root.visible = false; _menu_root.visible = true)
@@ -861,7 +875,9 @@ func _flash_hit() -> void:
 
 
 func _process(_delta: float) -> void:
-	if not _hud_root.visible: return
+	if not _hud_root.visible:
+		if _blur_layer: _blur_layer.visible = false
+		return
 	_minimap.queue_redraw()
 	if _fps_lbl.visible:
 		_fps_lbl.text = "%d FPS" % Engine.get_frames_per_second()
@@ -875,6 +891,14 @@ func _process(_delta: float) -> void:
 		_speed_gauge.queue_redraw()
 		_cam_btn.sub_label = "1P" if v.first_person else "3P"
 		_cam_btn.queue_redraw()
+		if _blur_layer and _blur_mat:
+			var want_blur := clampf((v.speed_kmh - 55.0) / 135.0, 0.0, 1.0) * 0.42
+			if GameState.quality == 0: want_blur = 0.0
+			_blur_layer.visible = want_blur > 0.01
+			if _blur_layer.visible:
+				_blur_mat.set_shader_parameter("blur_strength", want_blur)
+	elif _blur_layer and _blur_layer.visible:
+		_blur_layer.visible = false
 
 
 func _hit_any_button(pos: Vector2) -> bool:

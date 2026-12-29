@@ -4,9 +4,9 @@ render_mode blend_mix, depth_draw_opaque, cull_back, specular_schlick_ggx;
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D rough_tex : filter_linear_mipmap, repeat_enable;
-uniform vec4 tint : source_color = vec4(0.76, 0.75, 0.72, 1.0);
+uniform vec4 tint : source_color = vec4(0.72, 0.71, 0.68, 1.0);
 uniform float tile_scale = 0.28;
-uniform float grime_strength = 0.36;
+uniform float grime_strength = 0.44;
 
 varying vec3 world_pos;
 
@@ -31,20 +31,25 @@ void fragment() {
 	vec3 nrm = texture(normal_tex, uv).rgb;
 	float rgh = texture(rough_tex, uv).r;
 
-	// Weathering blotches, expansion-joint grime, subtle gum/scuff spots!
-	float stain = vn(world_pos.xz * 0.14) * 0.6 + vn(world_pos.xz * 0.42 + 9.2) * 0.4;
-	float joint_x = smoothstep(0.03, 0.0, abs(fract(world_pos.x * 0.35) - 0.5) - 0.47);
-	float joint_z = smoothstep(0.03, 0.0, abs(fract(world_pos.z * 0.35) - 0.5) - 0.47);
+	// Weathering blotches, expansion-joint AO grime, pebble grit micro-normal & damp spots
+	float stain = vn(world_pos.xz * 0.14) * 0.58 + vn(world_pos.xz * 0.46 + 9.2) * 0.42;
+	float grit = vn(world_pos.xz * 4.8 - 2.3);
+	float joint_x = smoothstep(0.035, 0.0, abs(fract(world_pos.x * 0.35) - 0.5) - 0.465);
+	float joint_z = smoothstep(0.035, 0.0, abs(fract(world_pos.z * 0.35) - 0.5) - 0.465);
 	float joint = max(joint_x, joint_z);
-	float damp = smoothstep(0.72, 0.80, vn(world_pos.xz * 0.22 - 5.1));
+	float damp = smoothstep(0.68, 0.78, vn(world_pos.xz * 0.22 - 5.1));
 
-	alb *= mix(0.84, 1.08, stain);
-	alb = mix(alb, alb * 0.62, joint * grime_strength);
-	alb = mix(alb, alb * 0.72, damp * 0.45);
+	alb *= mix(0.80, 1.08, stain) * mix(0.92, 1.06, grit);
+	alb = mix(alb, alb * 0.50, joint * grime_strength);
+	alb = mix(alb, alb * 0.64, damp * 0.52);
 
+	float gx = vn(world_pos.xz * 5.6 + vec2(0.07, 0.0)) - vn(world_pos.xz * 5.6 - vec2(0.07, 0.0));
+	float gz = vn(world_pos.xz * 5.6 + vec2(0.0, 0.07)) - vn(world_pos.xz * 5.6 - vec2(0.0, 0.07));
 	ALBEDO = alb;
-	NORMAL_MAP = nrm;
-	NORMAL_MAP_DEPTH = 0.22;
-	ROUGHNESS = mix(clamp(rgh * 0.96, 0.72, 0.96), 0.36, damp * 0.5);
-	SPECULAR = mix(0.32, 0.62, damp * 0.5);
+	NORMAL_MAP = clamp(nrm + vec3(gx, gz, 0.0) * 0.24, 0.0, 1.0);
+	NORMAL_MAP_DEPTH = 0.52;
+	ROUGHNESS = mix(clamp(rgh * 1.02 + 0.06, 0.78, 0.97), 0.24, damp * 0.65);
+	SPECULAR = mix(0.32, 0.72, damp * 0.65);
+	CLEARCOAT = damp * 0.42;
+	CLEARCOAT_ROUGHNESS = 0.14;
 }
